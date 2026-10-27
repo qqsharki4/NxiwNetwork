@@ -20,6 +20,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -193,7 +195,7 @@ private fun buildVkHashSlots(fields: List<VkHashFieldUi>): List<VkHashSlotUi> {
 
 private fun normalizeDnsType(dns: String): String {
     return when (dns) {
-        "adguard", "cloudflare", "custom" -> dns
+        "adguard", "cloudflare", "system", "custom" -> dns
         else -> "default"
     }
 }
@@ -1025,6 +1027,50 @@ fun NetworkSettings(onBack: () -> Unit) {
         settingsStore.customDns.map { dns -> normalizeDnsType(dns) }
     }.collectAsStateWithLifecycle(initial.dnsType)
     val customDnsIp by settingsStore.customDnsIp.collectAsStateWithLifecycle(initial.customDnsIp)
+    var dnsText by remember { mutableStateOf(customDnsIp) }
+    var lastWrittenDns by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(customDnsIp) {
+        if (lastWrittenDns == customDnsIp) {
+            lastWrittenDns = null
+            return@LaunchedEffect
+        }
+        if (customDnsIp != dnsText) dnsText = customDnsIp
+    }
+    LaunchedEffect(dnsText) {
+        if (dnsText == customDnsIp) return@LaunchedEffect
+        delay(300)
+        lastWrittenDns = dnsText
+        settingsStore.saveCustomDnsIp(dnsText)
+        delay(3_700)
+        if (dnsType == "custom") TunnelManager.reloadWireGuard()
+    }
+    val nodeDns by settingsStore.nodeDns.collectAsStateWithLifecycle("system")
+    val nodeDnsIp by settingsStore.nodeDnsIp.collectAsStateWithLifecycle("")
+    var nodeDnsText by remember { mutableStateOf(nodeDnsIp) }
+    LaunchedEffect(nodeDnsText) {
+        if (nodeDnsText == nodeDnsIp) return@LaunchedEffect
+        delay(300)
+        settingsStore.saveNodeDnsIp(nodeDnsText)
+    }
+    val listenPort by settingsStore.listenPort.collectAsStateWithLifecycle(9000)
+    val listenPortMode by settingsStore.listenPortMode.collectAsStateWithLifecycle("auto")
+    val listenPortFallback by settingsStore.listenPortFallback.collectAsStateWithLifecycle(true)
+    val settingsScroll = rememberScrollState()
+    var animatePortSelection by remember { mutableStateOf(false) }
+    var animateNodeDnsSelection by remember { mutableStateOf(false) }
+    var listenPortText by remember(listenPort) { mutableStateOf(listenPort.toString()) }
+    LaunchedEffect(listenPortText) {
+        val parsed = listenPortText.toIntOrNull() ?: return@LaunchedEffect
+        if (parsed == listenPort || parsed !in 1024..65535) return@LaunchedEffect
+        delay(600)
+        settingsStore.saveListenPort(parsed)
+    }
+    var dnsSwitchTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(dnsSwitchTick) {
+        if (dnsSwitchTick == 0) return@LaunchedEffect
+        delay(3_700)
+        TunnelManager.reloadWireGuard()
+    }
     val tunnelRunning by TunnelManager.running.collectAsStateWithLifecycle()
     val coreBackend = CoreBackend.fromId(coreBackendId)
     val showWrapTransport = supportsWrapTransport(coreBackend, protocol)
@@ -1043,7 +1089,7 @@ fun NetworkSettings(onBack: () -> Unit) {
         ).show()
     }
 
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(settingsScroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsHeader("Сеть", onBack)
         CategoryCard("Транспорт", Icons.Default.CompareArrows, animateSize = false) {
             Text("Сетевой протокол", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -1164,16 +1210,17 @@ fun NetworkSettings(onBack: () -> Unit) {
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier.fillMaxWidth().height(SEGMENTED_CONTROL_HEIGHT)
             ) {
-                listOf("default" to "Авто", "adguard" to "AdGuard", "cloudflare" to "Cloudflare", "custom" to "Свой").forEachIndexed { i, (v, l) ->
+                listOf("default" to "Авто", "adguard" to "AdGuard", "cloudflare" to "1.1.1.1", "system" to "Система", "custom" to "Свой").forEachIndexed { i, (v, l) ->
                     val selected = dnsType == v
                     SegmentedButton(
                         selected = selected,
-                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 4),
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 5),
                         icon = { SegmentedSelectionIcon(selected, animateDnsSelection) },
                         onClick = {
                             if (dnsType != v) animateDnsSelection = true
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            scope.launch { settingsStore.saveCustomDns(v); TunnelManager.reloadWireGuard() }
+                            scope.launch { settingsStore.saveCustomDns(v) }
+                            dnsSwitchTick++
                         }
                     ) { Text(l, fontSize = 11.sp, maxLines = 1) }
                 }
@@ -1184,8 +1231,8 @@ fun NetworkSettings(onBack: () -> Unit) {
                 exit = if (animateDnsSelection) shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut() else ExitTransition.None
             ) {
                 OutlinedTextField(
-                    value = customDnsIp,
-                    onValueChange = { scope.launch { settingsStore.saveCustomDnsIp(it.trim()) } },
+                    value = dnsText,
+                    onValueChange = { dnsText = it },
                     label = { Text("IP адрес DNS сервера") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
@@ -1208,13 +1255,103 @@ fun NetworkSettings(onBack: () -> Unit) {
                     when (selectedDns) {
                         "adguard" -> "Блокирует рекламу и трекеры на уровне пакетов."
                         "cloudflare" -> "Самый быстрый и приватный DNS."
+                        "system" -> "DNS телефона."
                         "custom" -> "Впишите IP-адрес предпочитаемого DNS."
-                        else -> "Использовать DNS провайдера или сервера."
+                        else -> "DNS выдаёт сама нода."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp
                 )
+            }
+        }
+        CategoryCard("DNS для нод", Icons.Default.Dns, animateSize = false) {
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().height(SEGMENTED_CONTROL_HEIGHT)
+            ) {
+                listOf("system" to "Система", "yandex" to "Яндекс", "cloudflare" to "1.1.1.1", "google" to "Google", "custom" to "Свой").forEachIndexed { i, (v, l) ->
+                    val selected = nodeDns == v
+                    SegmentedButton(
+                        selected = selected,
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 5),
+                        icon = { SegmentedSelectionIcon(selected, false) },
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (nodeDns != v) animateNodeDnsSelection = true
+                            scope.launch { settingsStore.saveNodeDns(v) }
+                        }
+                    ) { Text(l, fontSize = 11.sp, maxLines = 1) }
+                }
+            }
+            AnimatedVisibility(
+                visible = nodeDns == "custom",
+                enter = if (animateNodeDnsSelection) expandVertically() + fadeIn() else EnterTransition.None,
+                exit = if (animateNodeDnsSelection) shrinkVertically() + fadeOut() else ExitTransition.None
+            ) {
+                OutlinedTextField(
+                    value = nodeDnsText,
+                    onValueChange = { nodeDnsText = it },
+                    label = { Text("IP адрес DNS для нод") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                    shape = RoundedCornerShape(20.dp)
+                )
+            }
+            Text(
+                "Нужен, если адрес ноды задан доменом. Применяется при следующем подключении.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+        }
+        CategoryCard(
+            "Локальный порт",
+            Icons.Default.Dns,
+            animateSize = false
+        ) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(SEGMENTED_CONTROL_HEIGHT)) {
+                listOf("auto" to "Авто", "custom" to "Свой").forEachIndexed { i, (v, l) ->
+                    SegmentedButton(
+                        selected = listenPortMode == v,
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 2),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (listenPortMode != v) animatePortSelection = true
+                            scope.launch { settingsStore.saveListenPortMode(v) }
+                        }
+                    ) { Text(l, fontSize = 11.sp, maxLines = 1) }
+                }
+            }
+            AnimatedVisibility(
+                visible = listenPortMode == "custom",
+                enter = if (animatePortSelection) expandVertically() + fadeIn() else EnterTransition.None,
+                exit = if (animatePortSelection) shrinkVertically() + fadeOut() else ExitTransition.None
+            ) {
+                Column {
+                    OutlinedTextField(
+                        value = listenPortText,
+                        onValueChange = { listenPortText = it.filter { c -> c.isDigit() }.take(5) },
+                        label = { Text("Порт") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Искать свободный, если занят", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Switch(
+                            checked = listenPortFallback,
+                            onCheckedChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scope.launch { settingsStore.saveListenPortFallback(it) }
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1252,6 +1389,7 @@ fun PerformanceSettings(onBack: () -> Unit) {
     val keepaliveSeconds by settingsStore.clientKeepaliveSeconds.collectAsStateWithLifecycle(initial.keepaliveSeconds)
     val coreBackendId by settingsStore.coreBackend.collectAsStateWithLifecycle(initial.coreBackend)
     val manualCaptchaOverlay by settingsStore.manualCaptchaOverlay.collectAsStateWithLifecycle(initial.manualCaptchaOverlay)
+    val settingsScroll = rememberScrollState()
     val tunnelRunning by TunnelManager.running.collectAsStateWithLifecycle()
     val activeCoreBackend by TunnelManager.activeCoreBackend.collectAsStateWithLifecycle()
     val coreBackend = CoreBackend.fromId(coreBackendId)
@@ -1369,7 +1507,7 @@ fun PerformanceSettings(onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(settingsScroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsHeader("Производительность", onBack)
         CategoryCard("VK Ключи (Hashes)", Icons.Default.VpnKey, animateSize = false) {
             Column(
@@ -1531,7 +1669,11 @@ fun PerformanceSettings(onBack: () -> Unit) {
             )
             Text("Больше интервал — меньше фоновой активности. Если соединение начинает засыпать, верни 10 секунд.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }
-        CategoryCard("Решение капчи", Icons.Default.SmartToy) {
+        CategoryCard(
+            "Решение капчи",
+            Icons.Default.SmartToy,
+            animateSize = false
+        ) {
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier.fillMaxWidth().height(SEGMENTED_CONTROL_HEIGHT)
             ) {
@@ -1554,51 +1696,51 @@ fun PerformanceSettings(onBack: () -> Unit) {
                     ) { Text(l, fontSize = 14.sp) }
                 }
             }
-            HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text("Окно поверх приложений", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text(
-                        "Ручная WebView-капча откроется отдельным окном, даже если приложение свернуто.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 14.sp
-                    )
-                }
-                Switch(
-                    checked = manualCaptchaOverlay,
-                    onCheckedChange = { enabled ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        scope.launch { settingsStore.saveManualCaptchaOverlay(enabled) }
-                        if (enabled && !overlayPermissionGranted) {
-                            openOverlayPermissionSettings()
+            AnimatedVisibility(visible = captchaMethod == "manual") {
+                Column {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                            Text("Окно поверх приложений", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(
+                                "Ручная WebView-капча откроется отдельным окном, даже если приложение свернуто.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 14.sp
+                            )
                         }
+                        Switch(
+                            checked = manualCaptchaOverlay,
+                            onCheckedChange = { enabled ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scope.launch { settingsStore.saveManualCaptchaOverlay(enabled) }
+                                if (enabled && !overlayPermissionGranted) {
+                                    openOverlayPermissionSettings()
+                                }
+                            }
+                        )
                     }
-                )
-            }
-            AnimatedVisibility(
-                visible = manualCaptchaOverlay && !overlayPermissionGranted,
-                enter = fadeIn(tween(140)) + expandVertically(tween(180, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(100)) + shrinkVertically(tween(160, easing = FastOutSlowInEasing))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.WarningAmber, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Нужно разрешение Android «поверх других окон». Без него капча откроется старым способом.",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 13.sp
-                    )
-                    TextButton(onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        openOverlayPermissionSettings()
-                    }) {
-                        Text("Открыть")
+                    AnimatedVisibility(visible = manualCaptchaOverlay && !overlayPermissionGranted) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.WarningAmber, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Нужно разрешение Android «поверх других окон». Без него капча откроется старым способом.",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 13.sp
+                            )
+                            TextButton(onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                openOverlayPermissionSettings()
+                            }) {
+                                Text("Открыть")
+                            }
+                        }
                     }
                 }
             }
@@ -1807,19 +1949,11 @@ private fun AssetMarkdownDialog(title: String, assetName: String, onDismiss: () 
 
 @Composable
 private fun MarkdownDialog(title: String, markdown: String, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(modifier = Modifier.padding(28.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(20.dp))
-                Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                    MarkdownContent(markdown)
-                }
-                Spacer(Modifier.height(24.dp))
-                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(24.dp)) {
-                    Text("Закрыть", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-            }
+    AppBottomSheet(onDismiss = onDismiss, maxHeightFraction = 0.9f) {
+        Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(20.dp))
+            MarkdownContent(markdown)
         }
     }
 }

@@ -65,6 +65,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.nxiwnetwork.client.ui.AppBottomSheet
+import com.nxiwnetwork.client.ui.LocalSheetClose
 import com.nxiwnetwork.client.ui.LogsTab
 import com.nxiwnetwork.client.ui.SettingsTab
 import com.nxiwnetwork.client.ui.DeployTab
@@ -672,18 +674,10 @@ fun UpdateAvailableDialog(
         animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
         label = "update_download_progress"
     )
-    val dialogMaxHeight = (LocalConfiguration.current.screenHeightDp.dp - 48.dp).coerceAtLeast(360.dp)
-    Dialog(onDismissRequest = onClose) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 560.dp)
-                .heightIn(max = dialogMaxHeight)
-                .animateContentSize(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)),
-            shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
+    AppBottomSheet(onDismiss = onClose, maxHeightFraction = 0.9f) {
+        val closeSheet = LocalSheetClose.current
+        Box(modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing))) {
+            Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier.size(52.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
@@ -794,11 +788,8 @@ fun UpdateAvailableDialog(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Закрыть", maxLines = 1) }
-                    TextButton(onClick = onLater, modifier = Modifier.weight(1f)) { Text("Позже", maxLines = 1) }
-                }
-                TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) { Text("Пропустить обновление", maxLines = 1) }
+                TextButton(onClick = { closeSheet(onLater) }, modifier = Modifier.fillMaxWidth()) { Text("Позже", maxLines = 1) }
+                TextButton(onClick = { closeSheet(onSkip) }, modifier = Modifier.fillMaxWidth()) { Text("Пропустить обновление", maxLines = 1) }
             }
         }
     }
@@ -888,15 +879,15 @@ fun ImportNodePreviewDialog(
         checkText = result.second
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 6.dp) {
-            Column(modifier = Modifier.padding(24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    AppBottomSheet(onDismiss = onDismiss) {
+        val closeSheet = LocalSheetClose.current
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Предпросмотр ноды", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("Проверь параметры перед сохранением", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Закрыть") }
                 }
 
                 Surface(
@@ -961,10 +952,10 @@ fun ImportNodePreviewDialog(
                 )
                 val canSave = updated.host.isNotBlank()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = { onSave(updated, false) }, enabled = canSave, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(18.dp)) {
+                    OutlinedButton(onClick = { closeSheet { onSave(updated, false) } }, enabled = canSave, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(18.dp)) {
                         Text("Сохранить")
                     }
-                    Button(onClick = { onSave(updated, true) }, enabled = canSave, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(18.dp)) {
+                    Button(onClick = { closeSheet { onSave(updated, true) } }, enabled = canSave, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(18.dp)) {
                         Text("Выбрать")
                     }
                 }

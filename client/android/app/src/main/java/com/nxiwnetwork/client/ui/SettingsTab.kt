@@ -898,33 +898,22 @@ fun DiagnosticDialog(context: Context, peer: String, hashes: String, onDismiss: 
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(modifier = Modifier.padding(24.dp).fillMaxWidth().animateContentSize()) {
-                Text("Диагностика", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp))
-                val steps = listOf("Доступ к интернету", "Доступность ноды", "Формат VK Хэшей", "Ядро туннеля (Core)")
-                steps.forEachIndexed { i, title ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedContent(targetState = results[i], label = "") { res ->
-                            when (res) {
-                                null -> if (step == i) CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Circle, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.outlineVariant)
-                                true -> Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(24.dp), tint = Color(0xFF4CAF50))
-                                false -> Icon(Icons.Default.Cancel, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.error)
-                            }
+    AppBottomSheet(onDismiss = onDismiss) {
+        Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).fillMaxWidth().animateContentSize()) {
+            Text("Диагностика", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp))
+            val steps = listOf("Доступ к интернету", "Доступность ноды", "Формат VK Хэшей", "Ядро туннеля (Core)")
+            steps.forEachIndexed { i, title ->
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedContent(targetState = results[i], label = "") { res ->
+                        when (res) {
+                            null -> if (step == i) CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Circle, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.outlineVariant)
+                            true -> Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(24.dp), tint = Color(0xFF4CAF50))
+                            false -> Icon(Icons.Default.Cancel, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.error)
                         }
-                        Spacer(Modifier.width(16.dp))
-                        Text(title, style = MaterialTheme.typography.bodyLarge, color = if (step == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     }
+                    Spacer(Modifier.width(16.dp))
+                    Text(title, style = MaterialTheme.typography.bodyLarge, color = if (step == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
-                Spacer(Modifier.height(24.dp))
-                val closeEnabled = step == 4
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    enabled = closeEnabled,
-                    colors = animatedPrimaryButtonColors(closeEnabled)
-                ) { Text("Закрыть", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -1266,12 +1255,13 @@ fun AddEditServerDialog(
     val isNew = server.name.isBlank()
     val addressValid = ip.isBlank() || isValidNodeAddress(ip)
     val canSave = name.isNotBlank() && ip.isNotBlank() && addressValid
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 6.dp) {
-            Column(modifier = Modifier.padding(24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    AppBottomSheet(onDismiss = onDismiss) {
+        val closeSheet = LocalSheetClose.current
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(title ?: if (isNew) "Новая нода" else "Настройки сервера", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    if (!isNew && allowDelete) IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }
+                    if (!isNew && allowDelete) IconButton(onClick = { closeSheet(onDelete) }) { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }
                 }
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Имя (напр. Германия)", fontSize = 14.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                 OutlinedTextField(
@@ -1308,7 +1298,7 @@ fun AddEditServerDialog(
                     shape = RoundedCornerShape(16.dp)
                 )
                 Button(
-                    onClick = { onSave(server.copy(name = name, ip = normalizeNodeAddressForStorage(ip), password = pass)) },
+                    onClick = { closeSheet { onSave(server.copy(name = name, ip = normalizeNodeAddressForStorage(ip), password = pass)) } },
                     enabled = canSave,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(20.dp),

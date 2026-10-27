@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.Stable
@@ -24,6 +26,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.Inet4Address
+import java.net.InetAddress
 
 private const val PING_HOME_LOOP_DELAY_MS = 400L
 private const val PING_BACKGROUND_LOOP_DELAY_MS = 10_000L
@@ -93,6 +97,7 @@ object TunnelManager {
     private var activeHashIndex = 0 
     private var currentParams: TunnelParams? = null
     private var lastContext: Context? = null
+    private var lastListenPort: Int? = null
     private var forceRegenerateUA = false 
     private var currentCaptchaMode = "auto"
 
@@ -188,7 +193,7 @@ object TunnelManager {
         updateLog("deploy_ok_$hash", message, 2, false)
     }
 
-    private fun updateLog(key: String, message: String, priority: Int, isError: Boolean = false) {
+    internal fun updateLog(key: String, message: String, priority: Int, isError: Boolean = false) {
         if (isError) {
             val list = logs.value
             if (list.none { it.key == key }) {
@@ -480,6 +485,22 @@ object TunnelManager {
                     updateLog("core_backend", "[ЯДРО] Backend: ${backendResolution.active.label}", 2)
                 }
 
+                val listenMode = settingsStore.listenPortMode.first()
+                val preferredListenPort = settingsStore.listenPort.first()
+                val listenFallback = settingsStore.listenPortFallback.first()
+                val listenPort = if (listenMode == "custom" && !listenFallback) {
+                    if (!isUdpPortFree(preferredListenPort)) {
+                        updateLog("listen_port_busy", "[PORT] Свой порт $preferredListenPort занят, поиск свободного выключен", 99, true)
+                    }
+                    preferredListenPort
+                } else {
+                    pickListenPort(preferredListenPort)
+                }
+                lastListenPort = listenPort
+                if (listenPort != preferredListenPort) {
+                    val reason = if (listenMode == "custom") "Свой порт" else "Порт"
+                    updateLog("listen_port_auto", "[PORT] $reason $preferredListenPort занят, использую $listenPort", 2, listenMode == "custom")
+                }
                 val peerEndpoint = normalizeNodeEndpoint(params.peer)
                 val binaryPath = binaryFile.absolutePath
                 val cmd = mutableListOf(
@@ -488,7 +509,7 @@ object TunnelManager {
                     "-vk", hashList.joinToString(","),
                     "-n", totalWorkers.toString(),
                     "-keepalive-sec", keepaliveSeconds.toString(),
-                    "-listen", "127.0.0.1:${params.port}"
+                    "-listen", "127.0.0.1:$listenPort"
                 )
 
                 if (params.sni.isNotEmpty()) {
@@ -500,6 +521,11 @@ object TunnelManager {
                 if (dnsOverride.isNotEmpty()) {
                     cmd.add("-dns")
                     cmd.add(dnsOverride)
+                }
+                val nodeDnsOverride = resolveNodeDnsOverride(settingsStore)
+                if (nodeDnsOverride.isNotEmpty()) {
+                    cmd.add("-node-dns")
+                    cmd.add(nodeDnsOverride)
                 }
                 val mtuOverride = settingsStore.customMtu.first()
                 activeRequestedMtu.value = mtuOverride
@@ -581,13 +607,71 @@ object TunnelManager {
         }
     }
 
+    private fun isUdpPortFree(port: Int): Boolean {
+        return runCatching {
+            java.net.DatagramSocket(port, java.net.InetAddress.getByName("127.0.0.1")).use { true }
+        }.getOrDefault(false)
+    }
+
+    private fun pickListenPort(preferred: Int): Int {
+        if (isUdpPortFree(preferred)) return preferred
+        return java.net.DatagramSocket(0, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+    }
+
+    private suspend fun resolveNodeDnsOverride(settingsStore: SettingsStore): String {
+        return when (settingsStore.nodeDns.first()) {
+            "yandex" -> "77.88.8.8,77.88.8.1"
+            "cloudflare" -> "1.1.1.1,1.0.0.1"
+            "google" -> "8.8.8.8,8.8.4.4"
+            "custom" -> normalizeCustomDnsList(settingsStore.nodeDnsIp.first()).also {
+                if (it.isEmpty()) updateLog("node_dns_invalid", "[DNS] Неверный адрес в поле «Свой» для нод, использую системный DNS", 200, true)
+            }
+            else -> ""
+        }
+    }
+
     private suspend fun resolveCoreDnsOverride(settingsStore: SettingsStore): String {
         return when (settingsStore.customDns.first()) {
             "adguard" -> "94.140.14.14,94.140.15.15"
             "cloudflare" -> "1.1.1.1,1.0.0.1"
-            "custom" -> settingsStore.customDnsIp.first().trim()
+            "system" -> resolveSystemDns().also {
+                if (it.isEmpty()) updateLog("system_dns_invalid", "[DNS] Не удалось получить DNS телефона, использую DNS ноды", 200, true)
+            }
+            "custom" -> normalizeCustomDnsList(settingsStore.customDnsIp.first()).also {
+                if (it.isEmpty()) updateLog("custom_dns_invalid", "[DNS] Неверный адрес в поле «Свой», использую DNS ноды", 200, true)
+            }
             else -> ""
         }
+    }
+
+    private suspend fun resolveSystemDns(): String = withContext(Dispatchers.IO) {
+        val ctx = lastContext ?: return@withContext ""
+        runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val networks = listOfNotNull(cm.activeNetwork) + cm.allNetworks
+            val link = networks.firstNotNullOfOrNull { network ->
+                val caps = cm.getNetworkCapabilities(network) ?: return@firstNotNullOfOrNull null
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                ) return@firstNotNullOfOrNull null
+                cm.getLinkProperties(network)
+            } ?: return@withContext ""
+
+            val privateDnsName = link.privateDnsServerName
+            val addresses: List<InetAddress> = if (!privateDnsName.isNullOrBlank()) {
+                withTimeoutOrNull(3_000) {
+                    runCatching { InetAddress.getAllByName(privateDnsName).toList() }.getOrDefault(emptyList())
+                }.orEmpty()
+            } else {
+                link.dnsServers
+            }
+            addresses
+                .filterIsInstance<Inet4Address>()
+                .filterNot { it.isSiteLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isAnyLocalAddress }
+                .mapNotNull { it.hostAddress }
+                .distinct()
+                .joinToString(",")
+        }.getOrDefault("")
     }
 
     private fun startLogReader() {
@@ -1087,7 +1171,7 @@ object TunnelManager {
             ManlCaptchaWebViewManager.cancelCaptcha()
             repeat(30) {
                 try {
-                    java.net.ServerSocket(9000, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.close() }
+                    java.net.DatagramSocket(lastListenPort ?: 9000, java.net.InetAddress.getByName("127.0.0.1")).use { it.close() }
                     return@withContext 
                 } catch (_: Exception) {
                     delay(100)

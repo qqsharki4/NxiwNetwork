@@ -64,6 +64,14 @@ class WireGuardHelper(context: Context) {
             when {
                 selectedDns == "adguard" -> builder.parseDnsServers("94.140.14.14, 94.140.15.15")
                 selectedDns == "cloudflare" -> builder.parseDnsServers("1.1.1.1, 1.0.0.1")
+                selectedDns == "custom" && normalizeCustomDnsList(settingsStore.customDnsIp.first()).isNotEmpty() ->
+                    builder.parseDnsServers(normalizeCustomDnsList(settingsStore.customDnsIp.first()))
+                selectedDns == "custom" -> {
+                    TunnelManager.updateLog("custom_dns_invalid", "[DNS] Неверный адрес в поле «Свой», использую DNS ноды", 200, true)
+                    if (parsedConfig.`interface`.dnsServers.isNotEmpty()) {
+                        builder.parseDnsServers(parsedConfig.`interface`.dnsServers.joinToString(", ") { it.hostAddress ?: "" })
+                    }
+                }
                 parsedConfig.`interface`.dnsServers.isNotEmpty() ->
                     builder.parseDnsServers(parsedConfig.`interface`.dnsServers.joinToString(", ") { it.hostAddress ?: "" })
             }

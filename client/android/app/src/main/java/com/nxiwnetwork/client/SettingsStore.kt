@@ -22,6 +22,8 @@ class SettingsStore(context: Context) {
         private val WORKERS_PER_HASH = intPreferencesKey("workers_per_hash")
         private val PROTOCOL = stringPreferencesKey("protocol")
         private val LISTEN_PORT = intPreferencesKey("listen_port")
+        private val LISTEN_PORT_MODE = stringPreferencesKey("listen_port_mode")
+        private val LISTEN_PORT_FALLBACK = booleanPreferencesKey("listen_port_fallback")
         private val SNI = stringPreferencesKey("sni")
         private val USER_AGENT = stringPreferencesKey("user_agent")
         private val DEPLOY_IP = stringPreferencesKey("deploy_ip")
@@ -91,6 +93,8 @@ class SettingsStore(context: Context) {
         // НОВЫЙ КЛЮЧ ДЛЯ MTU
         private val CUSTOM_MTU = intPreferencesKey("custom_mtu")
 		private val CUSTOM_DNS_IP = stringPreferencesKey("custom_dns_ip")
+        private val NODE_DNS = stringPreferencesKey("node_dns")
+        private val NODE_DNS_IP = stringPreferencesKey("node_dns_ip")
     }
 
     private val dataStore = appContext.dataStore
@@ -101,6 +105,11 @@ class SettingsStore(context: Context) {
     val workersPerHash: Flow<Int> = dataStore.data.map { it[WORKERS_PER_HASH] ?: 12 }
     val protocol: Flow<String> = dataStore.data.map { it[PROTOCOL] ?: "udp" }
     val listenPort: Flow<Int> = dataStore.data.map { it[LISTEN_PORT] ?: 9000 }
+    suspend fun saveListenPort(port: Int) { dataStore.edit { prefs -> prefs[LISTEN_PORT] = port.coerceIn(1024, 65535) } }
+    val listenPortMode: Flow<String> = dataStore.data.map { if (it[LISTEN_PORT_MODE] == "custom") "custom" else "auto" }
+    suspend fun saveListenPortMode(mode: String) { dataStore.edit { prefs -> prefs[LISTEN_PORT_MODE] = if (mode == "custom") "custom" else "auto" } }
+    val listenPortFallback: Flow<Boolean> = dataStore.data.map { it[LISTEN_PORT_FALLBACK] ?: true }
+    suspend fun saveListenPortFallback(enabled: Boolean) { dataStore.edit { prefs -> prefs[LISTEN_PORT_FALLBACK] = enabled } }
     val sni: Flow<String> = dataStore.data.map { it[SNI] ?: "" }
     val userAgent: Flow<String> = dataStore.data.map { it[USER_AGENT] ?: "" }
     val deployIp: Flow<String> = dataStore.data.map { it[DEPLOY_IP] ?: "" }
@@ -168,7 +177,11 @@ class SettingsStore(context: Context) {
     val customMtu: Flow<Int> = dataStore.data.map { it[CUSTOM_MTU] ?: 0 }
   
     val customDnsIp: Flow<String> = dataStore.data.map { it[CUSTOM_DNS_IP] ?: "1.1.1.1" }
-    suspend fun saveCustomDnsIp(ip: String) { dataStore.edit { prefs -> prefs[CUSTOM_DNS_IP] = ip } }    
+    suspend fun saveCustomDnsIp(ip: String) { dataStore.edit { prefs -> prefs[CUSTOM_DNS_IP] = ip } }
+    val nodeDns: Flow<String> = dataStore.data.map { it[NODE_DNS] ?: "system" }
+    suspend fun saveNodeDns(dns: String) { dataStore.edit { prefs -> prefs[NODE_DNS] = dns } }
+    val nodeDnsIp: Flow<String> = dataStore.data.map { it[NODE_DNS_IP] ?: "" }
+    suspend fun saveNodeDnsIp(ip: String) { dataStore.edit { prefs -> prefs[NODE_DNS_IP] = ip } }
     suspend fun saveThemeMode(mode: String) { dataStore.edit { prefs -> prefs[THEME_MODE] = mode } }
     suspend fun saveDynamicColor(enabled: Boolean) { dataStore.edit { prefs -> prefs[USE_DYNAMIC_COLOR] = enabled } }
     suspend fun saveServersList(jsonArrayString: String) { dataStore.edit { prefs -> prefs[SAVED_SERVERS] = jsonArrayString } }
@@ -327,4 +340,13 @@ class SettingsStore(context: Context) {
         val normalized = fingerprint?.lowercase().orEmpty()
         return if (normalized in TRAFFIC_FINGERPRINTS) normalized else DEFAULT_TRAFFIC_FINGERPRINT
     }
+}
+
+private val DNS_SEPARATOR_REGEX = Regex("[,;\\s]+")
+private val IPV4_REGEX = Regex("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$")
+
+internal fun normalizeCustomDnsList(raw: String): String {
+    val parts = raw.split(DNS_SEPARATOR_REGEX).filter { it.isNotEmpty() }
+    if (parts.isEmpty() || parts.any { !IPV4_REGEX.matches(it) }) return ""
+    return parts.distinct().joinToString(",")
 }
