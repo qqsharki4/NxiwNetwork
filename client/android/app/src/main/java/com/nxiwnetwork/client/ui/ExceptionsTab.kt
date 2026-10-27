@@ -2,6 +2,8 @@ package com.nxiwnetwork.client.ui
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -86,8 +88,10 @@ fun ExceptionsTab() {
     var searchQuery by remember { mutableStateOf("") }
     var showRoutingParams by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (appsList.isNotEmpty()) return@LaunchedEffect
+    var appsReloadKey by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { appsReloadKey++ }
+
+    LaunchedEffect(appsReloadKey) {
         withContext(Dispatchers.IO) {
             val list = mutableListOf<AppItem>()
             val pm = context.packageManager
