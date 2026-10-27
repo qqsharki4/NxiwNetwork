@@ -143,6 +143,7 @@ func main() {
 	splitTunnel := flag.Bool("split", false, "split tunneling")
 	sni := flag.String("sni", "", "SNI для DTLS")
 	dnsOverride := flag.String("dns", "", "DNS для WireGuard-конфига")
+	nodeDNS := flag.String("node-dns", "", "DNS для резолва домена ноды (пусто — системный)")
 	mtuOverride := flag.Int("mtu", 0, "MTU для WireGuard-конфига")
 	noDns := flag.Bool("nodns", false, "отключить DNS Яндекса")
 	wrapMode := flag.Bool("wrap", false, "включить WRAP/OBFS поверх DTLS (требует серверный wrap-listen)")
@@ -171,7 +172,7 @@ func main() {
 		log.Fatal("[КЛИЕНТ] Нужны -peer и -vk")
 	}
 
-	peer, err := net.ResolveUDPAddr("udp", *peerAddr)
+	peer, err := resolvePeerAddr(*peerAddr, *nodeDNS)
 	if err != nil {
 		log.Fatalf("[КЛИЕНТ] Ошибка разбора пира: %v", err)
 	}
