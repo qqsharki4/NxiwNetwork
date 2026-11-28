@@ -10,13 +10,37 @@ import (
 	"time"
 )
 
-func resolvePeerAddr(endpoint, dnsServers string) (*net.UDPAddr, error) {
+// resolvePeerAddr каждый раз сначала спрашивает DNS. Последний известный IP
+// (fallbackIP) берётся, только если домен не разрешился.
+func resolvePeerAddr(endpoint, dnsServers, fallbackIP string) (*net.UDPAddr, error) {
 	host, port, err := net.SplitHostPort(endpoint)
 	if err != nil {
 		return nil, err
 	}
+	if net.ParseIP(host) != nil {
+		return net.ResolveUDPAddr("udp", endpoint)
+	}
+
+	addr, err := lookupPeerAddr(host, port, endpoint, dnsServers)
+	if err == nil {
+		log.Printf("[NODE-IP] host=%s ip=%s", host, addr.IP)
+		return addr, nil
+	}
+	ip := net.ParseIP(strings.TrimSpace(fallbackIP))
+	if ip == nil {
+		return nil, err
+	}
+	portNum, perr := strconv.Atoi(port)
+	if perr != nil {
+		return nil, fmt.Errorf("порт ноды: %w", perr)
+	}
+	log.Printf("[NODE-DNS] %s не разрешился, использую последний известный IP %s", host, ip)
+	return &net.UDPAddr{IP: ip, Port: portNum}, nil
+}
+
+func lookupPeerAddr(host, port, endpoint, dnsServers string) (*net.UDPAddr, error) {
 	server := strings.TrimSpace(strings.Split(dnsServers, ",")[0])
-	if net.ParseIP(host) != nil || server == "" {
+	if server == "" {
 		return net.ResolveUDPAddr("udp", endpoint)
 	}
 

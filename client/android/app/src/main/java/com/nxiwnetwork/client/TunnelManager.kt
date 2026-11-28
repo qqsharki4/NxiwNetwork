@@ -527,6 +527,14 @@ object TunnelManager {
                     cmd.add("-node-dns")
                     cmd.add(nodeDnsOverride)
                 }
+                val peerHost = nodeEndpointHost(peerEndpoint)
+                if (!isIpLiteral(peerHost)) {
+                    val lastIp = settingsStore.lastNodeIp(peerHost)
+                    if (lastIp.isNotEmpty()) {
+                        cmd.add("-peer-fallback")
+                        cmd.add(lastIp)
+                    }
+                }
                 val mtuOverride = settingsStore.customMtu.first()
                 activeRequestedMtu.value = mtuOverride
                 if (mtuOverride > 0) {
@@ -618,6 +626,9 @@ object TunnelManager {
         return java.net.DatagramSocket(0, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
     }
 
+    private fun isIpLiteral(host: String): Boolean =
+        host.contains(':') || Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(host)
+
     private suspend fun resolveNodeDnsOverride(settingsStore: SettingsStore): String {
         return when (settingsStore.nodeDns.first()) {
             "yandex" -> "77.88.8.8,77.88.8.1"
@@ -696,6 +707,18 @@ object TunnelManager {
 
                     val msgPrefixReplaced = line.replace(Regex("^\\d{4}/\\d{2}/\\d{2}\\s\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?\\s"), "")
                     val lineTrim = msgPrefixReplaced.trim()
+
+                    if (lineTrim.startsWith("[NODE-IP]")) {
+                        val fields = lineTrim.removePrefix("[NODE-IP]").trim().split(' ')
+                            .mapNotNull { part -> part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+                            .toMap()
+                        val host = fields["host"].orEmpty()
+                        val ip = fields["ip"].orEmpty()
+                        val storeContext = lastContext
+                        if (host.isNotEmpty() && ip.isNotEmpty() && storeContext != null) {
+                            scope.launch { SettingsStore(storeContext).saveLastNodeIp(host, ip) }
+                        }
+                    }
 
                     val isError = lineTrim.contains("Ошибка", true) || lineTrim.contains("error", true) || lineTrim.contains("FAIL", true) || lineTrim.contains("timeout", true) || lineTrim.contains("refused", true) || lineTrim.contains("FATAL_AUTH", true)
 

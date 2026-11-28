@@ -53,6 +53,7 @@ unsafe extern "C" {
 #[derive(Clone)]
 struct CoreArgs {
     peer: String,
+    peer_fallback: String,
     hashes: Vec<String>,
     secondary_hash: Option<String>,
     workers: usize,
@@ -191,7 +192,7 @@ async fn run() -> Result<()> {
         "[ЯДРО] Экспериментально: UDP/TCP TURN + DTLS data path. Режимы капчи: WebView Auto / Manual."
     );
 
-    let peer = resolve_socket_addr(&args.peer).context("разбор пира")?;
+    let peer = resolve_peer_addr(&args.peer, &args.peer_fallback).context("разбор пира")?;
     let local_socket = Arc::new(
         UdpSocket::bind(&args.listen)
             .await
@@ -297,6 +298,7 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
     let mut no_dns = false;
     let mut sni = String::new();
     let mut dns = String::new();
+    let mut peer_fallback = String::new();
     let mut mtu = 0u16;
     let mut device_id = "unknown".to_string();
     let mut password = String::new();
@@ -320,6 +322,7 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
             "-listen" => listen = next_value(args, &mut index),
             "-sni" => sni = next_value(args, &mut index),
             "-dns" => dns = next_value(args, &mut index),
+            "-peer-fallback" => peer_fallback = next_value(args, &mut index),
             "-mtu" => mtu = next_value(args, &mut index).parse().unwrap_or(0),
             "-device-id" => device_id = next_value(args, &mut index),
             "-password" => password = next_value(args, &mut index),
@@ -363,6 +366,7 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
 
     Ok(CoreArgs {
         peer,
+        peer_fallback: peer_fallback.trim().to_string(),
         hashes,
         secondary_hash: secondary_hash.and_then(|raw| parse_hashes(&raw).into_iter().next()),
         workers,
@@ -2973,6 +2977,32 @@ fn format_turn_addr(host: &str, port: &str) -> String {
         format!("[{clean_host}]:{port}")
     } else {
         format!("{clean_host}:{port}")
+    }
+}
+
+fn resolve_peer_addr(endpoint: &str, fallback_ip: &str) -> Result<SocketAddr> {
+    let (host, port) = endpoint
+        .rsplit_once(':')
+        .with_context(|| format!("некорректный адрес ноды: {endpoint}"))?;
+    let host = host.trim_matches(['[', ']']);
+    if host.parse::<IpAddr>().is_ok() {
+        return resolve_socket_addr(endpoint);
+    }
+    match resolve_socket_addr(endpoint) {
+        Ok(addr) => {
+            println!("[NODE-IP] host={host} ip={}", addr.ip());
+            Ok(addr)
+        }
+        Err(err) => {
+            let Ok(ip) = fallback_ip.trim().parse::<IpAddr>() else {
+                return Err(err);
+            };
+            let port: u16 = port
+                .parse()
+                .with_context(|| format!("порт ноды: {port}"))?;
+            println!("[NODE-DNS] {host} не разрешился, использую последний известный IP {ip}");
+            Ok(SocketAddr::new(ip, port))
+        }
     }
 }
 

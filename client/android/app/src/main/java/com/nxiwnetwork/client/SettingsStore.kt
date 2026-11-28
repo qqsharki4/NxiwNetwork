@@ -95,6 +95,7 @@ class SettingsStore(context: Context) {
 		private val CUSTOM_DNS_IP = stringPreferencesKey("custom_dns_ip")
         private val NODE_DNS = stringPreferencesKey("node_dns")
         private val NODE_DNS_IP = stringPreferencesKey("node_dns_ip")
+        private val NODE_LAST_IPS = stringPreferencesKey("node_last_ips")
     }
 
     private val dataStore = appContext.dataStore
@@ -182,6 +183,18 @@ class SettingsStore(context: Context) {
     suspend fun saveNodeDns(dns: String) { dataStore.edit { prefs -> prefs[NODE_DNS] = dns } }
     val nodeDnsIp: Flow<String> = dataStore.data.map { it[NODE_DNS_IP] ?: "" }
     suspend fun saveNodeDnsIp(ip: String) { dataStore.edit { prefs -> prefs[NODE_DNS_IP] = ip } }
+    suspend fun lastNodeIp(host: String): String {
+        val raw = dataStore.data.first()[NODE_LAST_IPS] ?: return ""
+        return runCatching { JSONObject(raw).optString(host.trim().lowercase()) }.getOrDefault("")
+    }
+    suspend fun saveLastNodeIp(host: String, ip: String) {
+        val key = host.trim().lowercase()
+        if (key.isEmpty() || ip.isBlank()) return
+        dataStore.edit { prefs ->
+            val known = prefs[NODE_LAST_IPS]?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+            if (known.optString(key) != ip) prefs[NODE_LAST_IPS] = known.put(key, ip).toString()
+        }
+    }
     suspend fun saveThemeMode(mode: String) { dataStore.edit { prefs -> prefs[THEME_MODE] = mode } }
     suspend fun saveDynamicColor(enabled: Boolean) { dataStore.edit { prefs -> prefs[USE_DYNAMIC_COLOR] = enabled } }
     suspend fun saveServersList(jsonArrayString: String) { dataStore.edit { prefs -> prefs[SAVED_SERVERS] = jsonArrayString } }
