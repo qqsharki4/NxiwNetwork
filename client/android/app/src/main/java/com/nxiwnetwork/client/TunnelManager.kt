@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.Stable
@@ -81,6 +82,8 @@ object TunnelManager {
 
     private var process: Process? = null
     private var readerJob: Job? = null
+    @Volatile
+    private var terminationJob: Job? = null
     private var watchdogJob: Job? = null
     private var metricsJob: Job? = null
     private var runtimeSettingsJob: Job? = null
@@ -436,6 +439,7 @@ object TunnelManager {
         wgHelper = WireGuardHelper(appContext)
 
         scope.launch {
+            terminationJob?.join()
             try {
                 val targetHash = if (activeHashIndex == 0) params.vkHashes else params.secondaryVkHash
                 
@@ -1082,11 +1086,10 @@ object TunnelManager {
         coreProcessPid.value = null
         coreProtocolMode.value = if (keepRunning) "ожидание restart" else "нет данных"
         if (proc != null) {
-            try { proc.destroy() } catch (_: Exception) {}
-            try { proc.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) {}
-            if (proc.isAlive) {
-                try { proc.destroyForcibly() } catch (_: Exception) {}
-                try { proc.waitFor(1000, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) {}
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                terminationJob = scope.launch(Dispatchers.IO) { terminateProcess(proc) }
+            } else {
+                terminateProcess(proc)
             }
         }
         if (!keepRunning) {
@@ -1097,6 +1100,15 @@ object TunnelManager {
             tunnelStartedAtElapsedMs.value = null
             activeTunnelNode.value = ActiveTunnelNode()
             updateWidgetState()
+        }
+    }
+
+    private fun terminateProcess(proc: Process) {
+        try { proc.destroy() } catch (_: Exception) {}
+        try { proc.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) {}
+        if (proc.isAlive) {
+            try { proc.destroyForcibly() } catch (_: Exception) {}
+            try { proc.waitFor(1000, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) {}
         }
     }
 
