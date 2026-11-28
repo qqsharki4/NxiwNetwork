@@ -1736,6 +1736,7 @@ fun InterfaceSettings(onBack: () -> Unit) {
     val dynamicColor by settingsStore.useDynamicColor.collectAsStateWithLifecycle(true)
     val themeMode = themeModeOrNull ?: "system"
     var animateThemeSelection by remember { mutableStateOf(false) }
+    val swipeBetweenTabs by settingsStore.swipeBetweenTabs.collectAsStateWithLifecycle(true)
     val orbStyleKey by settingsStore.orbStyle.collectAsStateWithLifecycle("wave")
     val orbStyle = OrbStyle.of(orbStyleKey) ?: OrbStyle.Wave
     var showOrbStylePicker by remember { mutableStateOf(false) }
@@ -1772,6 +1773,14 @@ fun InterfaceSettings(onBack: () -> Unit) {
                 checked = dynamicColor,
                 enabled = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
                 onCheckedChange = { scope.launch { settingsStore.saveDynamicColor(it) } }
+            )
+            Divider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            SettingSwitchRow(
+                icon = Icons.Default.SwapHoriz,
+                title = "Листание вкладок свайпом",
+                subtitle = "Переключать главную, ноды, роутинг, логи и настройки свайпом по экрану",
+                checked = swipeBetweenTabs,
+                onCheckedChange = { scope.launch { settingsStore.saveSwipeBetweenTabs(it) } }
             )
             Divider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             SettingClickRow(Icons.Default.Animation, "Анимация кнопки", orbStyle.title) { showOrbStylePicker = true }

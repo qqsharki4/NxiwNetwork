@@ -2,7 +2,10 @@ package com.nxiwnetwork.client
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -88,6 +91,7 @@ object NxiwColors {
     val terminalCounter = Color(0xFF89DCEB)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NxiwTheme(
     themeMode: String = "system",
@@ -121,5 +125,5 @@ fun NxiwTheme(
         )
     }
 
-    MaterialTheme(colorScheme = colorScheme, typography = NxiwTypography, content = content)
+    MaterialExpressiveTheme(colorScheme = colorScheme, motionScheme = MotionScheme.expressive(), typography = NxiwTypography, content = content)
 }

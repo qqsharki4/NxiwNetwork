@@ -992,6 +992,8 @@ fun MainScreen(onPageChanged: (Int) -> Unit = {}) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { navItems.size })
+    val pagerContext = LocalContext.current
+    val swipeBetweenTabs by remember { SettingsStore(pagerContext).swipeBetweenTabs }.collectAsStateWithLifecycle(true)
     val unreadErrors by TunnelManager.unreadErrorCount.collectAsStateWithLifecycle()
     val tunnelRunning by TunnelManager.running.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -1026,7 +1028,7 @@ fun MainScreen(onPageChanged: (Int) -> Unit = {}) {
             )
         }
     ) { padding ->
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize().padding(padding), beyondViewportPageCount = 2) { page ->
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize().padding(padding), beyondViewportPageCount = 2, userScrollEnabled = swipeBetweenTabs) { page ->
             Box(modifier = Modifier.graphicsLayer {
                 val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
                 alpha = 1f - (pageOffset.coerceIn(0f, 1f) * 0.5f)

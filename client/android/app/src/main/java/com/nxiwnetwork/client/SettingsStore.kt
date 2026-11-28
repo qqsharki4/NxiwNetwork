@@ -96,6 +96,7 @@ class SettingsStore(context: Context) {
         private val NODE_DNS = stringPreferencesKey("node_dns")
         private val NODE_DNS_IP = stringPreferencesKey("node_dns_ip")
         private val ORB_STYLE = stringPreferencesKey("orb_style")
+        private val SWIPE_BETWEEN_TABS = booleanPreferencesKey("swipe_between_tabs")
         private val NODE_LAST_IPS = stringPreferencesKey("node_last_ips")
     }
 
@@ -186,6 +187,8 @@ class SettingsStore(context: Context) {
     suspend fun saveNodeDnsIp(ip: String) { dataStore.edit { prefs -> prefs[NODE_DNS_IP] = ip } }
     val orbStyle: Flow<String> = dataStore.data.map { it[ORB_STYLE] ?: "wave" }
     suspend fun saveOrbStyle(style: String) { dataStore.edit { prefs -> prefs[ORB_STYLE] = style } }
+    val swipeBetweenTabs: Flow<Boolean> = dataStore.data.map { it[SWIPE_BETWEEN_TABS] ?: true }
+    suspend fun saveSwipeBetweenTabs(enabled: Boolean) { dataStore.edit { prefs -> prefs[SWIPE_BETWEEN_TABS] = enabled } }
     suspend fun lastNodeIp(host: String): String {
         val raw = dataStore.data.first()[NODE_LAST_IPS] ?: return ""
         return runCatching { JSONObject(raw).optString(host.trim().lowercase()) }.getOrDefault("")
@@ -320,6 +323,7 @@ class SettingsStore(context: Context) {
 
     private fun normalizeCaptchaMode(mode: String?, method: String?): String {
         return when (mode?.trim()?.lowercase()) {
+            "call" -> "call"
             "wv" -> "wv"
             else -> if (normalizeCaptchaSolveMethod(method, mode) == "call") "call" else "wv"
         }
@@ -340,7 +344,6 @@ class SettingsStore(context: Context) {
     private fun normalizeUpdateChannel(channel: String): String {
         return when (channel.lowercase()) {
             "pre", "dev" -> channel.lowercase()
-            "call" -> "call"
             else -> "stable"
         }
     }
