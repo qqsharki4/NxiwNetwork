@@ -95,6 +95,7 @@ class SettingsStore(context: Context) {
 		private val CUSTOM_DNS_IP = stringPreferencesKey("custom_dns_ip")
         private val NODE_DNS = stringPreferencesKey("node_dns")
         private val NODE_DNS_IP = stringPreferencesKey("node_dns_ip")
+        private val ORB_STYLE = stringPreferencesKey("orb_style")
         private val NODE_LAST_IPS = stringPreferencesKey("node_last_ips")
     }
 
@@ -183,6 +184,8 @@ class SettingsStore(context: Context) {
     suspend fun saveNodeDns(dns: String) { dataStore.edit { prefs -> prefs[NODE_DNS] = dns } }
     val nodeDnsIp: Flow<String> = dataStore.data.map { it[NODE_DNS_IP] ?: "" }
     suspend fun saveNodeDnsIp(ip: String) { dataStore.edit { prefs -> prefs[NODE_DNS_IP] = ip } }
+    val orbStyle: Flow<String> = dataStore.data.map { it[ORB_STYLE] ?: "wave" }
+    suspend fun saveOrbStyle(style: String) { dataStore.edit { prefs -> prefs[ORB_STYLE] = style } }
     suspend fun lastNodeIp(host: String): String {
         val raw = dataStore.data.first()[NODE_LAST_IPS] ?: return ""
         return runCatching { JSONObject(raw).optString(host.trim().lowercase()) }.getOrDefault("")

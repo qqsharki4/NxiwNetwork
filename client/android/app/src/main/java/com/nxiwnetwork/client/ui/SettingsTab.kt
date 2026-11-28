@@ -516,7 +516,8 @@ private fun DashboardWidgetsSection(
                     cooldownSeconds = cooldownSeconds,
                     onProtocolSelected = onProtocolSelected,
                     onPowerClick = onPowerClick,
-                    modifier = if (fillBounds) modifier.fillMaxSize() else modifier.wrapContentHeight()
+                    modifier = if (fillBounds) modifier.fillMaxSize() else modifier.wrapContentHeight(),
+                    enabled = !isEditMode
                 )
             }
             WidgetType.GRAPH -> {
@@ -823,29 +824,6 @@ private fun DashboardWidgetsSection(
     }
 }
 
-// ПРЕМИУМ АНИМАЦИЯ: Мягкое дыхание вместо старых дерганых колец
-@Composable
-fun PremiumRadarWaves(isConnected: Boolean) {
-    val t = rememberInfiniteTransition(label = "")
-    val scale by t.animateFloat(
-        initialValue = 1.0f, 
-        targetValue = if (isConnected) 1.35f else 1.8f, 
-        animationSpec = infiniteRepeatable(tween(if (isConnected) 2000 else 1500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = ""
-    )
-    val alpha by t.animateFloat(
-        initialValue = if (isConnected) 0.6f else 0.4f, 
-        targetValue = 0f, 
-        animationSpec = infiniteRepeatable(tween(if (isConnected) 2000 else 1500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = ""
-    )
-    
-    Box(modifier = Modifier.size(150.dp).scale(scale).alpha(alpha).background(MaterialTheme.colorScheme.primary, CircleShape))
-    if (!isConnected) { // Дополнительное кольцо только при поиске
-        val scale2 by t.animateFloat(initialValue = 0.8f, targetValue = 2.2f, animationSpec = infiniteRepeatable(tween(1500, 500, FastOutSlowInEasing)), label = "")
-        val alpha2 by t.animateFloat(initialValue = 0.3f, targetValue = 0f, animationSpec = infiniteRepeatable(tween(1500, 500, FastOutSlowInEasing)), label = "")
-        Box(modifier = Modifier.size(150.dp).scale(scale2).alpha(alpha2).background(MaterialTheme.colorScheme.primary, CircleShape))
-    }
-}
-
 @Composable
 fun DiagnosticDialog(context: Context, peer: String, hashes: String, onDismiss: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
@@ -1076,26 +1054,31 @@ fun ConnectControlWidget(
     cooldownSeconds: Int,
     onProtocolSelected: (String) -> Unit,
     onPowerClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
+    val activeWorkers by TunnelManager.activeWorkers.collectAsStateWithLifecycle()
+    var connectedOnce by remember { mutableStateOf(TunnelManager.running.value && TunnelManager.activeWorkers.value > 0) }
+    LaunchedEffect(tunnelRunning, activeWorkers) {
+        connectedOnce = tunnelRunning && (connectedOnce || activeWorkers > 0)
+    }
+    val connected = tunnelRunning && connectedOnce
     val connectionStatusText = when {
-        tunnelRunning -> "Подключено"
+        connected -> "Подключено"
+        tunnelRunning && cooldownSeconds <= 0 -> "Подключение..."
         cooldownSeconds > 4 -> "Подключение..."
         cooldownSeconds > 2 -> "Проверка конфигурации..."
         cooldownSeconds > 0 -> "Установка туннеля..."
         else -> "Нажмите для старта"
     }
-    val mainBtnInteractionSource = remember { MutableInteractionSource() }
-    val isMainBtnPressed by mainBtnInteractionSource.collectIsPressedAsState()
-    val buttonScale by animateFloatAsState(
-        targetValue = when {
-            isMainBtnPressed -> 0.88f
-            tunnelRunning -> 1.05f
-            else -> 1f
-        },
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
-        label = "mainBtnScale"
-    )
+    val context = LocalContext.current
+    val settingsStore = remember { SettingsStore(context) }
+    val orbStyleKey by settingsStore.orbStyle.collectAsStateWithLifecycle("wave")
+    val orbStatus = when {
+        connected -> OrbStatus.On
+        tunnelRunning || cooldownSeconds > 0 -> OrbStatus.Connecting
+        else -> OrbStatus.Off
+    }
 
     Column(
         modifier = modifier
@@ -1103,44 +1086,13 @@ fun ConnectControlWidget(
             .padding(top = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(190.dp)) {
-            if (tunnelRunning || cooldownSeconds > 0) PremiumRadarWaves(tunnelRunning)
-
-            val circleColor by animateColorAsState(
-                targetValue = if (tunnelRunning) MaterialTheme.colorScheme.primary else if (cooldownSeconds > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant,
-                animationSpec = tween(500, easing = LinearOutSlowInEasing),
-                label = ""
-            )
-            val iconColor by animateColorAsState(
-                targetValue = if (tunnelRunning || cooldownSeconds > 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                label = ""
-            )
-
-            Surface(
-                modifier = Modifier
-                    .size(150.dp)
-                    .scale(buttonScale)
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = mainBtnInteractionSource,
-                        indication = null,
-                        enabled = cooldownSeconds == 0 || tunnelRunning
-                    ) {
-                        onPowerClick()
-                    },
-                shape = CircleShape,
-                color = circleColor,
-                shadowElevation = if (tunnelRunning) 24.dp else 8.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (cooldownSeconds > 0 && !tunnelRunning) {
-                        CircularProgressIndicator(color = iconColor, modifier = Modifier.size(70.dp), strokeWidth = 6.dp, strokeCap = StrokeCap.Round)
-                    } else {
-                        Icon(if (tunnelRunning) Icons.Default.Shield else Icons.Default.PowerSettingsNew, null, modifier = Modifier.size(68.dp), tint = iconColor)
-                    }
-                }
-            }
-        }
+        ConnectOrb(
+            status = orbStatus,
+            onClick = { if (cooldownSeconds == 0 || tunnelRunning) onPowerClick() },
+            style = OrbStyle.of(orbStyleKey) ?: OrbStyle.Wave,
+            size = 180.dp,
+            enabled = enabled
+        )
 
         AnimatedContent(
             targetState = connectionStatusText,
@@ -1150,7 +1102,7 @@ fun ConnectControlWidget(
             Text(
                 text,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (tunnelRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 6.dp, bottom = 26.dp)
             )
