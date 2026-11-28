@@ -79,7 +79,7 @@ class SettingsStore(context: Context) {
         const val DEFAULT_DASHBOARD_WIDGETS = "NODE,CONTROL,PING,SESSION,WORKERS,SPEED,GRAPH"
         const val DEFAULT_SPEED_METRIC_MODE = "total"
         const val DEFAULT_TRAFFIC_FINGERPRINT = "auto"
-        const val DEFAULT_CAPTCHA_SOLVE_METHOD = "auto"
+        const val DEFAULT_CAPTCHA_SOLVE_METHOD = "manual"
         const val DEFAULT_ANDROID_PING_HOME_INTERVAL_MS = 1_600
         const val DEFAULT_ANDROID_PING_BACKGROUND_INTERVAL_MS = 5 * 60 * 1000
         const val MIN_ANDROID_PING_HOME_INTERVAL_MS = 500
@@ -88,7 +88,7 @@ class SettingsStore(context: Context) {
         const val MAX_ANDROID_PING_BACKGROUND_INTERVAL_MS = 30 * 60 * 1000
         private val SPEED_METRIC_MODES = setOf("total", "up", "down")
         private val TRAFFIC_FINGERPRINTS = setOf("auto", "chrome", "safari", "firefox")
-        private val CAPTCHA_SOLVE_METHODS = setOf("manual", "auto")
+        private val CAPTCHA_SOLVE_METHODS = setOf("manual", "call")
 	
         // НОВЫЙ КЛЮЧ ДЛЯ MTU
         private val CUSTOM_MTU = intPreferencesKey("custom_mtu")
@@ -297,8 +297,7 @@ class SettingsStore(context: Context) {
         val normalized = method?.trim()?.lowercase().orEmpty()
         return when {
             normalized in CAPTCHA_SOLVE_METHODS -> normalized
-            normalized == "rjs_classic" || normalized == "rjs_slider" -> "auto"
-            mode?.trim()?.lowercase() == "wv" -> "manual"
+            mode?.trim()?.lowercase() == "call" -> "call"
             else -> DEFAULT_CAPTCHA_SOLVE_METHOD
         }
     }
@@ -306,9 +305,7 @@ class SettingsStore(context: Context) {
     private fun normalizeCaptchaMode(mode: String?, method: String?): String {
         return when (mode?.trim()?.lowercase()) {
             "wv" -> "wv"
-            "auto" -> "auto"
-            "rjs", "rjs_classic", "rjs_slider" -> "auto"
-            else -> if (normalizeCaptchaSolveMethod(method, mode) == "manual") "wv" else "auto"
+            else -> if (normalizeCaptchaSolveMethod(method, mode) == "call") "call" else "wv"
         }
     }
 
@@ -327,6 +324,7 @@ class SettingsStore(context: Context) {
     private fun normalizeUpdateChannel(channel: String): String {
         return when (channel.lowercase()) {
             "pre", "dev" -> channel.lowercase()
+            "call" -> "call"
             else -> "stable"
         }
     }

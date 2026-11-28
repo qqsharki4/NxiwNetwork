@@ -1108,11 +1108,7 @@ object TunnelManager {
     }
 
     private fun normalizeRuntimeCaptchaMode(mode: String): String {
-        return if (mode.equals("wv", ignoreCase = true) || mode.equals("manual", ignoreCase = true)) {
-            "wv"
-        } else {
-            "auto"
-        }
+        return if (mode.equals("call", ignoreCase = true)) "call" else "wv"
     }
 
     fun scheduleWorkerCountApply(workers: Int, delayMs: Long = 5_000L) {
@@ -1193,24 +1189,10 @@ object TunnelManager {
             writeCaptchaResult("error:context is null")
             return
         }
-        val mode = requestMode.lowercase()
 
         try {
-            val token = when (mode) {
-                "auto" -> solveSingleAutoWebViewCaptcha(redirectUri, sessionToken)
-                "manual" -> {
-                    updateLog("captcha_wv_step_1", "[КАПЧА WBV] Создание ручного WebView...", 5, false)
-                    ManlCaptchaWebViewManager.solveCaptchaAsync(ctx, redirectUri, sessionToken)
-                }
-                else -> {
-                    if (currentCaptchaMode == "auto") {
-                        solveAutoWebViewCaptcha(ctx, redirectUri, sessionToken)
-                    } else {
-                        updateLog("captcha_wv_step_1", "[КАПЧА WBV] Создание ручного WebView...", 5, false)
-                        ManlCaptchaWebViewManager.solveCaptchaAsync(ctx, redirectUri, sessionToken)
-                    }
-                }
-            }
+            updateLog("captcha_wv_step_1", "[КАПЧА WBV] Создание WebView...", 5, false)
+            val token = ManlCaptchaWebViewManager.solveCaptchaAsync(ctx, redirectUri, sessionToken)
             updateLog("captcha_wv_step_4", "[КАПЧА WBV] Капча решена ✓", 5, false)
             writeCaptchaResult(token)
         } catch (e: IllegalStateException) {
@@ -1232,44 +1214,6 @@ object TunnelManager {
         }
 
         updateLog("captcha_wv_step_6", "[КАПЧА WBV] WebView уничтожен", 5, false)
-    }
-
-    private suspend fun solveSingleAutoWebViewCaptcha(
-        redirectUri: String,
-        sessionToken: String
-    ): String {
-        updateLog("captcha_wv_step_1", "[КАПЧА WBV] Авто WebView попытка 10с...", 5, false)
-        return CaptchaWebViewManager.solveCaptchaAsync(redirectUri, sessionToken) { step ->
-            updateLog("captcha_wv_auto_step", "[КАПЧА WBV] $step", 5, false)
-        }
-    }
-
-    private suspend fun solveAutoWebViewCaptcha(
-        ctx: Context,
-        redirectUri: String,
-        sessionToken: String
-    ): String {
-        for (attempt in 1..2) {
-            updateLog("captcha_wv_step_1", "[КАПЧА WBV] Авто WebView попытка $attempt/2...", 5, false)
-            try {
-                return CaptchaWebViewManager.solveCaptchaAsync(redirectUri, sessionToken) { step ->
-                    updateLog("captcha_wv_auto_step", "[КАПЧА WBV] $step", 5, false)
-                }
-            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                updateLog("captcha_wv_timeout_$attempt", "[КАПЧА WBV] Авто таймаут 10с ($attempt/2)", 5, attempt == 2)
-                if (attempt == 2) {
-                    updateLog("captcha_wv_fallback", "[КАПЧА WBV] 2 таймаута авто, открыт ручной WebView", 5, false)
-                    return ManlCaptchaWebViewManager.solveCaptchaAsync(ctx, redirectUri, sessionToken)
-                }
-            } catch (e: IllegalStateException) {
-                if (e.message == CaptchaWebViewManager.ERROR_SLIDER_DETECTED) {
-                    updateLog("captcha_wv_fallback", "[КАПЧА WBV] Обнаружен слайдер, открыт ручной WebView", 5, false)
-                    return ManlCaptchaWebViewManager.solveCaptchaAsync(ctx, redirectUri, sessionToken)
-                }
-                throw e
-            }
-        }
-        return ManlCaptchaWebViewManager.solveCaptchaAsync(ctx, redirectUri, sessionToken)
     }
 
     private fun writeCaptchaResult(result: String) {

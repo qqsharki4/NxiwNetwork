@@ -201,11 +201,7 @@ private fun normalizeDnsType(dns: String): String {
 }
 
 private fun normalizeCaptchaMethod(method: String): String {
-    return when {
-        captchaMethodOptions.any { it.first == method } -> method
-        method == "rjs_classic" || method == "rjs_slider" -> "auto"
-        else -> "manual"
-    }
+    return if (captchaMethodOptions.any { it.first == method }) method else "manual"
 }
 
 private fun buildInitialVkHashFields(hashes: String): List<VkHashFieldUi> {
@@ -1670,7 +1666,7 @@ fun PerformanceSettings(onBack: () -> Unit) {
             Text("Больше интервал — меньше фоновой активности. Если соединение начинает засыпать, верни 10 секунд.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }
         CategoryCard(
-            "Решение капчи",
+            "Режим VK",
             Icons.Default.SmartToy,
             animateSize = false
         ) {

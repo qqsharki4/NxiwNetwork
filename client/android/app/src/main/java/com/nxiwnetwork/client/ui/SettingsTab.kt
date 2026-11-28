@@ -96,13 +96,13 @@ import java.net.Socket
 import kotlin.math.roundToInt
 
 fun captchaModeForMethod(method: String): String = when (method) {
-    "auto" -> "auto"
+    "call" -> "call"
     else -> "wv"
 }
 
 val captchaMethodOptions = listOf(
-    "manual" to "WebView (Manual)",
-    "auto" to "WebView (Auto)"
+    "call" to "Звонок",
+    "manual" to "WebView"
 )
 
 enum class WidgetType(val title: String, val icon: ImageVector, val isWide: Boolean = false, val isUserWidget: Boolean = true) {
