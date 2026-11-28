@@ -2426,6 +2426,10 @@ async fn get_vk_creds_once(
     captcha_tx: broadcast::Sender<String>,
     profile: &BotProfile,
 ) -> Result<Credentials> {
+    if args.captcha_mode == "call" {
+        return get_vk_creds_via_vkcalls(hash, profile).await;
+    }
+
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
@@ -2601,6 +2605,155 @@ async fn get_vk_creds_once(
     })
 }
 
+const VKCALLS_API_HOST: &str = "api.vk.me";
+const VKCALLS_API_VERSION: &str = "5.276";
+const VKCALLS_CLIENT_ID: &str = "8093730";
+const VKCALLS_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
+
+async fn get_vk_creds_via_vkcalls(hash: &str, profile: &BotProfile) -> Result<Credentials> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .context("vkcalls: создание HTTP клиента")?;
+
+    async fn call(client: &reqwest::Client, step: &str, url: &str) -> Result<Value> {
+        let response = client
+            .post(url)
+            .header("User-Agent", VKCALLS_USER_AGENT)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "en-GB,en;q=0.9")
+            .send()
+            .await
+            .with_context(|| format!("vkcalls: {step}: запрос"))?;
+        let text = response
+            .text()
+            .await
+            .with_context(|| format!("vkcalls: {step}: чтение ответа"))?;
+        serde_json::from_str(&text).with_context(|| format!("vkcalls: {step}: не JSON"))
+    }
+
+    fn check_vk(step: &str, resp: &Value) -> Result<()> {
+        if let Some(error) = resp.get("error") {
+            let code = json_f64(error, "error_code").unwrap_or_default() as i32;
+            if code == 14 {
+                bail!("vkcalls: {step}: требуется капча");
+            }
+            let msg = error.get("error_msg").and_then(Value::as_str).unwrap_or("");
+            bail!("vkcalls: {step}: error_code={code} {msg}");
+        }
+        Ok(())
+    }
+
+    let device_id = uuid::Uuid::new_v4().to_string();
+    let name = urlencoding::encode(&profile.name).to_string();
+    let link = urlencoding::encode(&format!("https://vk.com/call/join/{hash}")).to_string();
+
+    let r1 = call(
+        &client,
+        "auth.getAnonymToken",
+        &format!(
+            "https://{VKCALLS_API_HOST}/method/auth.getAnonymToken?v={VKCALLS_API_VERSION}&client_id={VKCALLS_CLIENT_ID}&link={link}&device_id={device_id}&anonymName={name}&lang=en"
+        ),
+    )
+    .await?;
+    check_vk("шаг 1", &r1)?;
+    let anon = json_str(&r1, &["response", "token"]).context("vkcalls: шаг 1")?;
+    let anon_enc = urlencoding::encode(&anon).to_string();
+
+    let r2 = call(
+        &client,
+        "messages.getCallPreview",
+        &format!(
+            "https://{VKCALLS_API_HOST}/method/messages.getCallPreview?v={VKCALLS_API_VERSION}&anonymous_token={anon_enc}&device_id={device_id}&extended=1&fields=first_name,last_name,photo_200&lang=en&link={link}"
+        ),
+    )
+    .await?;
+    check_vk("шаг 2", &r2)?;
+    let user_id = r2
+        .get("response")
+        .and_then(|r| r.get("user_id"))
+        .and_then(Value::as_f64)
+        .context("vkcalls: шаг 2: нет user_id")? as i64;
+    let secret = json_str(&r2, &["response", "secret"]).context("vkcalls: шаг 2")?;
+
+    let r3 = call(
+        &client,
+        "messages.getAnonymCallToken",
+        &format!(
+            "https://{VKCALLS_API_HOST}/method/messages.getAnonymCallToken?v={VKCALLS_API_VERSION}&anonymous_token={anon_enc}&device_id={device_id}&link={link}&name={name}&user_id={user_id}&secret={}&lang=en",
+            urlencoding::encode(&secret)
+        ),
+    )
+    .await?;
+    check_vk("шаг 3", &r3)?;
+    let ok_anon = json_str(&r3, &["response", "token"]).context("vkcalls: шаг 3")?;
+
+    let session_data = format!(
+        r#"{{"version":2,"device_id":"{}","client_version":"1.0.1"}}"#,
+        uuid::Uuid::new_v4()
+    );
+    let r4 = call(
+        &client,
+        "auth.anonymLogin",
+        &format!(
+            "https://calls.okcdn.ru/fb.do?session_data={}&method=auth.anonymLogin&format=JSON&application_key={OK_APP_KEY}",
+            urlencoding::encode(&session_data)
+        ),
+    )
+    .await?;
+    let session_key = json_str(&r4, &["session_key"]).context("vkcalls: шаг 4")?;
+
+    let r5 = call(
+        &client,
+        "vchat.joinConversationByLink",
+        &format!(
+            "https://calls.okcdn.ru/fb.do?joinLink={hash}&isVideo=false&protocolVersion=5&anonymToken={ok_anon}&method=vchat.joinConversationByLink&format=JSON&application_key={OK_APP_KEY}&session_key={session_key}"
+        ),
+    )
+    .await?;
+    if json_f64(&r5, "error_code").unwrap_or_default() != 0.0 {
+        let msg = r5.get("error_msg").and_then(Value::as_str).unwrap_or("");
+        bail!("vkcalls: шаг 5: {msg}");
+    }
+
+    let ts = r5
+        .get("turn_server")
+        .and_then(Value::as_object)
+        .context("vkcalls: шаг 5: нет turn_server")?;
+    let user = ts.get("username").and_then(Value::as_str).unwrap_or_default().to_string();
+    let pass = ts.get("credential").and_then(Value::as_str).unwrap_or_default().to_string();
+    if user.is_empty() || pass.is_empty() {
+        bail!("vkcalls: пустые credentials");
+    }
+    let turn_urls: Vec<String> = ts
+        .get("urls")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(clean_turn_url)
+                .filter(|addr| !addr.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if turn_urls.is_empty() {
+        bail!("vkcalls: нет TURN urls");
+    }
+    let lifetime_seconds = ts
+        .get("lifetime")
+        .or_else(|| ts.get("ttl"))
+        .and_then(Value::as_f64)
+        .unwrap_or_default() as i64;
+
+    println!("[ВК] Креды получены через «Звонок» ✓");
+    Ok(Credentials {
+        user,
+        pass,
+        turn_urls,
+        lifetime_seconds,
+    })
+}
+
 async fn post_form(
     client: &reqwest::Client,
     url: &str,
@@ -2674,8 +2827,8 @@ struct CaptchaError {
 
 fn normalize_captcha_mode(mode: &str) -> String {
     match mode.trim().to_lowercase().as_str() {
-        "wv" => "wv".to_string(),
-        _ => "auto".to_string(),
+        "call" => "call".to_string(),
+        _ => "wv".to_string(),
     }
 }
 
@@ -2738,17 +2891,9 @@ async fn solve_captcha(
     captcha_tx: broadcast::Sender<String>,
     profile: &BotProfile,
 ) -> Result<String> {
-    let _ = profile;
-    match args.captcha_mode.as_str() {
-        "wv" => {
-            println!("[КАПЧА] Режим: WebView (Manual)");
-            solve_captcha_via_webview(captcha, captcha_tx, "manual").await
-        }
-        _ => {
-            println!("[КАПЧА] Режим: WebView (Auto)");
-            solve_captcha_via_webview(captcha, captcha_tx, "auto").await
-        }
-    }
+    let _ = (args, profile);
+    println!("[КАПЧА] Режим: WebView");
+    solve_captcha_via_webview(captcha, captcha_tx, "manual").await
 }
 
 async fn solve_captcha_via_webview(

@@ -177,31 +177,25 @@ func solveVkCaptcha(ctx context.Context, captchaErr *vkCaptchaError, profile Bot
 	}
 	_ = profile
 
-	mode := getCaptchaMode()
-	if mode == "wv" {
-		log.Printf("[КАПЧА] Режим: WebView (Manual)")
-		return solveVkCaptchaViaWV(ctx, captchaErr, "manual")
-	}
-
-	log.Printf("[КАПЧА] Режим: WebView (Auto)")
-	return solveVkCaptchaViaWV(ctx, captchaErr, "auto")
+	log.Printf("[КАПЧА] Режим: WebView")
+	return solveVkCaptchaViaWV(ctx, captchaErr, "manual")
 }
 
 func getCaptchaMode() string {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("NxiwNetwork_CAPTCHA_MODE"))) {
-	case "wv":
-		return "wv"
+	case "call":
+		return "call"
 	default:
-		return "auto"
+		return "wv"
 	}
 }
 
 func SetCaptchaModeEnv(mode string) {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "wv":
-		os.Setenv("NxiwNetwork_CAPTCHA_MODE", "wv")
+	case "call":
+		os.Setenv("NxiwNetwork_CAPTCHA_MODE", "call")
 	default:
-		os.Setenv("NxiwNetwork_CAPTCHA_MODE", "auto")
+		os.Setenv("NxiwNetwork_CAPTCHA_MODE", "wv")
 	}
 }
 
@@ -343,6 +337,10 @@ func minInt(a, b int) int {
 }
 
 func getVKCredsOnce(ctx context.Context, hash string, profile BotProfile) (*Credentials, error) {
+	if getCaptchaMode() == "call" {
+		return getVKCredsViaVKCalls(ctx, hash)
+	}
+
 	client, err := tlsclient.NewHttpClient(
 		tlsclient.NewNoopLogger(),
 		tlsclient.WithTimeoutSeconds(20),
