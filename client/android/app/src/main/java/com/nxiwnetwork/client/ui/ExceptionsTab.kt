@@ -164,23 +164,22 @@ fun ExceptionsTab() {
             shape = RoundedCornerShape(24.dp),
             color = routingCardColor
         ) {
-            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            ToggleRow(
+                checked = routingEnabled,
+                onCheckedChange = {
+                    scope.launch {
+                        settingsStore.saveRoutingEnabled(it)
+                        delay(300)
+                        TunnelManager.reloadWireGuard()
+                    }
+                },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+            ) {
                 Row(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.PowerSettingsNew, null, tint = routingIconTint)
                     Spacer(Modifier.width(12.dp))
                     Text("Использовать роутинг", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                Switch(
-                    checked = routingEnabled,
-                    onCheckedChange = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        scope.launch {
-                            settingsStore.saveRoutingEnabled(it)
-                            delay(300)
-                            TunnelManager.reloadWireGuard()
-                        }
-                    }
-                )
             }
         }
 
@@ -225,17 +224,13 @@ fun ExceptionsTab() {
                     exit = fadeOut(animationSpec = tween(120)) + shrinkVertically(animationSpec = tween(220, easing = FastOutSlowInEasing))
                 ) {
                     Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        ToggleRow(
+                            checked = showSystemApps,
+                            onCheckedChange = { scope.launch { settingsStore.saveShowSystemApps(it) } }
+                        ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text("Показывать системные", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                             }
-                            Switch(
-                                checked = showSystemApps,
-                                onCheckedChange = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch { settingsStore.saveShowSystemApps(it) }
-                                }
-                            )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val blacklistContainer by animateColorAsState(

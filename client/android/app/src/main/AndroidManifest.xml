@@ -24,7 +24,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="NxiwNetwork" 
         android:supportsRtl="true"
-        android:theme="@style/Theme.NxiwNetwork"> 
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@style/Theme.NxiwNetwork">
 
         <activity
             android:name=".MainActivity"

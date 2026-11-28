@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -45,7 +44,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -419,28 +417,17 @@ private fun SegmentedSelectionIcon(
 fun InfoTab() {
     var currentScreen by rememberSaveable { mutableStateOf("main") }
 
-    BackHandler(enabled = currentScreen != "main") { currentScreen = "main" }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = currentScreen,
-            transitionSpec = {
-                val animationSpec = spring<IntOffset>(stiffness = Spring.StiffnessMedium)
-                if (targetState != "main") {
-                    slideInHorizontally(animationSpec) { it } + fadeIn() togetherWith slideOutHorizontally(animationSpec) { -it / 2 } + fadeOut()
-                } else {
-                    slideInHorizontally(animationSpec) { -it / 2 } + fadeIn() togetherWith slideOutHorizontally(animationSpec) { it } + fadeOut()
-                }
-            },
-            label = "settings_navigation"
-        ) { screen ->
-            when (screen) {
-                "main" -> MainSettingsMenu { currentScreen = it }
-                "network" -> NetworkSettings { currentScreen = "main" }
-                "performance" -> PerformanceSettings { currentScreen = "main" }
-                "interface" -> InterfaceSettings { currentScreen = "main" }
-                "updates" -> UpdatesSettings { currentScreen = "main" }
-            }
+    PredictiveBackHost(
+        screen = currentScreen,
+        root = "main",
+        onBack = { currentScreen = "main" }
+    ) { screen ->
+        when (screen) {
+            "main" -> MainSettingsMenu { currentScreen = it }
+            "network" -> NetworkSettings { currentScreen = "main" }
+            "performance" -> PerformanceSettings { currentScreen = "main" }
+            "interface" -> InterfaceSettings { currentScreen = "main" }
+            "updates" -> UpdatesSettings { currentScreen = "main" }
         }
     }
 }
@@ -1137,19 +1124,17 @@ fun NetworkSettings(onBack: () -> Unit) {
             ) {
                 Column {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    ToggleRow(
+                        checked = wrapTransport,
+                        onCheckedChange = {
+                            if (wrapTransport != it && tunnelRunning) showTunnelRestartToast()
+                            scope.launch { settingsStore.saveWrapTransport(it) }
+                        }
+                    ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("WRAP/OBFS", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text("RTP-like обфускация поверх DTLS.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                         }
-                        Switch(
-                            checked = wrapTransport,
-                            onCheckedChange = {
-                                if (wrapTransport != it && tunnelRunning) showTunnelRestartToast()
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { settingsStore.saveWrapTransport(it) }
-                            }
-                        )
                     }
                 }
             }
@@ -1334,18 +1319,12 @@ fun NetworkSettings(onBack: () -> Unit) {
                         shape = RoundedCornerShape(20.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    ToggleRow(
+                        checked = listenPortFallback,
+                        onCheckedChange = { scope.launch { settingsStore.saveListenPortFallback(it) } },
+                        modifier = Modifier.padding(top = 12.dp)
                     ) {
                         Text("Искать свободный, если занят", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Switch(
-                            checked = listenPortFallback,
-                            onCheckedChange = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { settingsStore.saveListenPortFallback(it) }
-                            }
-                        )
                     }
                 }
             }
@@ -1470,8 +1449,8 @@ fun PerformanceSettings(onBack: () -> Unit) {
     var lastKeepaliveSeconds by remember(keepaliveSeconds) { mutableIntStateOf(keepaliveSeconds) }
     var workerSliderValue by remember { mutableIntStateOf(workersCount) }
     var animateWorkersCount by remember { mutableStateOf(false) }
-    var animateKeepaliveValue by remember { mutableStateOf(false) }
     var animateCaptchaSelection by remember { mutableStateOf(false) }
+    var animateKeepaliveValue by remember { mutableStateOf(false) }
     var animateCoreBackendSelection by remember { mutableStateOf(false) }
 
     LaunchedEffect(workersCount) {
@@ -1626,18 +1605,14 @@ fun PerformanceSettings(onBack: () -> Unit) {
             }
         }
         CategoryCard("Энергия и фон", Icons.Default.BatterySaver) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            ToggleRow(
+                checked = wifiHighPerformance,
+                onCheckedChange = { scope.launch { settingsStore.saveWifiHighPerformance(it) } }
+            ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                     Text("Высокая производительность Wi-Fi", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text("Держит Wi-Fi в low-latency режиме. Стабильнее, но может греть телефон.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
-                Switch(
-                    checked = wifiHighPerformance,
-                    onCheckedChange = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        scope.launch { settingsStore.saveWifiHighPerformance(it) }
-                    }
-                )
             }
             Divider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1695,7 +1670,15 @@ fun PerformanceSettings(onBack: () -> Unit) {
             AnimatedVisibility(visible = captchaMethod == "manual") {
                 Column {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    ToggleRow(
+                        checked = manualCaptchaOverlay,
+                        onCheckedChange = { enabled ->
+                            scope.launch { settingsStore.saveManualCaptchaOverlay(enabled) }
+                            if (enabled && !overlayPermissionGranted) {
+                                openOverlayPermissionSettings()
+                            }
+                        }
+                    ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("Окно поверх приложений", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(
@@ -1705,16 +1688,6 @@ fun PerformanceSettings(onBack: () -> Unit) {
                                 fontSize = 14.sp
                             )
                         }
-                        Switch(
-                            checked = manualCaptchaOverlay,
-                            onCheckedChange = { enabled ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { settingsStore.saveManualCaptchaOverlay(enabled) }
-                                if (enabled && !overlayPermissionGranted) {
-                                    openOverlayPermissionSettings()
-                                }
-                            }
-                        )
                     }
                     AnimatedVisibility(visible = manualCaptchaOverlay && !overlayPermissionGranted) {
                         Row(
@@ -1909,14 +1882,17 @@ private fun SettingClickRow(icon: ImageVector, title: String, subtitle: String, 
 @Composable
 private fun SettingSwitchRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit) {
     val haptic = LocalHapticFeedback.current
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp).alpha(if(enabled) 1f else 0.5f), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp).alpha(if (enabled) 1f else 0.5f),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(modifier = Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape), contentAlignment = Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)) }
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) { 
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) 
         }
-        Switch(checked = checked, onCheckedChange = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onCheckedChange(it) }, enabled = enabled)
+        AppSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
