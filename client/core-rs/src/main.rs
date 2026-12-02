@@ -23,6 +23,7 @@ use webrtc_dtls::conn::DTLSConn;
 use webrtc_dtls::crypto::Certificate;
 
 mod botgen;
+mod creds_account;
 mod obfs;
 mod tcp_turn_conn;
 
@@ -358,7 +359,7 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
     if !use_tcp && !use_udp {
         use_tcp = true;
     }
-    workers = workers.clamp(1, 72);
+    workers = workers.clamp(1, creds_account::max_workers_for_mode(&captcha_mode));
     keepalive_seconds = keepalive_seconds.clamp(5, 60);
     if wrap_transport && password.is_empty() {
         bail!("[КЛИЕНТ] WRAP: empty password");
@@ -463,7 +464,7 @@ async fn stdin_loop(
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         let trimmed = line.trim().to_string();
-        if !trimmed.contains("error:tunnel stopped") {
+        if !trimmed.contains("error:tunnel stopped") && !trimmed.starts_with("TURN_CREDS|") {
             println!("[STDIN] {trimmed}");
         }
         if trimmed == "STOP" {
@@ -480,6 +481,10 @@ async fn stdin_loop(
         }
         if let Some(result) = trimmed.strip_prefix("CAPTCHA_RESULT|") {
             let _ = captcha_tx.send(result.to_string());
+            continue;
+        }
+        if let Some(result) = trimmed.strip_prefix("TURN_CREDS|") {
+            creds_account::push_turn_creds_result(result);
             continue;
         }
         if let Some(workers) = parse_worker_resize_command(&trimmed) {
@@ -796,7 +801,8 @@ async fn worker_supervisor(
                 if changed.is_err() {
                     continue;
                 }
-                let requested = (*worker_target_rx.borrow()).clamp(1, MAX_RUNTIME_WORKERS);
+                let requested = (*worker_target_rx.borrow())
+                    .clamp(1, creds_account::max_workers_for_mode(&args.captcha_mode));
                 if requested == current_workers {
                     println!("[CONTROL] Воркеров уже {requested}, изменений нет");
                     continue;
@@ -2433,6 +2439,9 @@ async fn get_vk_creds_once(
     if args.captcha_mode == "call" {
         return get_vk_creds_via_vkcalls(hash, profile).await;
     }
+    if args.captcha_mode == "account" {
+        return creds_account::get_vk_creds_via_account(hash).await;
+    }
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
@@ -2832,6 +2841,7 @@ struct CaptchaError {
 fn normalize_captcha_mode(mode: &str) -> String {
     match mode.trim().to_lowercase().as_str() {
         "call" => "call".to_string(),
+        "account" => "account".to_string(),
         _ => "wv".to_string(),
     }
 }

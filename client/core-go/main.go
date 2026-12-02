@@ -99,7 +99,7 @@ func main() {
 		scanner := bufio.NewScanner(os.Stdin)
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
-			if !strings.Contains(line, "error:tunnel stopped") {
+			if !strings.Contains(line, "error:tunnel stopped") && !strings.HasPrefix(line, "TURN_CREDS|") {
 				log.Printf("[STDIN] %s", line)
 			}
 			switch {
@@ -118,6 +118,8 @@ func main() {
 				// Гарантированная запись нового результата
 				CaptchaResultCh <- result
 				log.Printf("[КАПЧА] Результат от Kotlin записан в канал")
+			case strings.HasPrefix(line, "TURN_CREDS|"):
+				pushTurnCredsResult(strings.TrimPrefix(line, "TURN_CREDS|"))
 			default:
 				if workers, ok := parseWorkerResizeCommand(line); ok {
 					select {
@@ -189,8 +191,8 @@ func main() {
 	}
 
 	// Лимит воркеров
-	if *numW > maxRuntimeWorkers {
-		*numW = maxRuntimeWorkers
+	if limit := maxWorkersForMode(); *numW > limit {
+		*numW = limit
 	}
 	if *numW < 1 {
 		*numW = 1
@@ -401,8 +403,8 @@ func (s *workerSupervisor) Run(ctx context.Context, initialWorkers int, resizeCh
 			if requested < 1 {
 				requested = 1
 			}
-			if requested > maxRuntimeWorkers {
-				requested = maxRuntimeWorkers
+			if limit := maxWorkersForMode(); requested > limit {
+				requested = limit
 			}
 			if requested == currentWorkers {
 				log.Printf("[CONTROL] Воркеров уже %d, изменений нет", requested)

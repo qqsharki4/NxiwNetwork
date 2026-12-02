@@ -185,6 +185,8 @@ func getCaptchaMode() string {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("NxiwNetwork_CAPTCHA_MODE"))) {
 	case "call":
 		return "call"
+	case "account":
+		return "account"
 	default:
 		return "wv"
 	}
@@ -194,6 +196,8 @@ func SetCaptchaModeEnv(mode string) {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "call":
 		os.Setenv("NxiwNetwork_CAPTCHA_MODE", "call")
+	case "account":
+		os.Setenv("NxiwNetwork_CAPTCHA_MODE", "account")
 	default:
 		os.Setenv("NxiwNetwork_CAPTCHA_MODE", "wv")
 	}
@@ -339,6 +343,9 @@ func minInt(a, b int) int {
 func getVKCredsOnce(ctx context.Context, hash string, profile BotProfile) (*Credentials, error) {
 	if getCaptchaMode() == "call" {
 		return getVKCredsViaVKCalls(ctx, hash)
+	}
+	if getCaptchaMode() == "account" {
+		return getVKCredsViaAccount(ctx, hash)
 	}
 
 	client, err := tlsclient.NewHttpClient(
