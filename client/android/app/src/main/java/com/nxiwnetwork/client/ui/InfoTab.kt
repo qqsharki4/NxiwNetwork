@@ -63,6 +63,7 @@ import com.nxiwnetwork.client.TunnelManager
 import com.nxiwnetwork.client.UpdateAvailableDialog
 import com.nxiwnetwork.client.UpdateCheckCoordinator
 import com.nxiwnetwork.client.UpdateDownloadState
+import com.nxiwnetwork.client.VkAuthWebViewManager
 import com.nxiwnetwork.client.formatUpdatePublishedAgo
 import com.nxiwnetwork.client.normalizeVkHashFieldEdit
 import com.nxiwnetwork.client.normalizeVkHashInput
@@ -1665,6 +1666,48 @@ fun PerformanceSettings(onBack: () -> Unit) {
                             }
                         }
                     ) { Text(l, fontSize = 14.sp) }
+                }
+            }
+            AnimatedVisibility(visible = captchaMethod == "account") {
+                var loginBusy by remember { mutableStateOf(false) }
+                var sessionRefresh by remember { mutableIntStateOf(0) }
+                val loggedIn = remember(sessionRefresh, overlayPermissionRefresh, loginBusy) {
+                    VkAuthWebViewManager.hasSession()
+                }
+                Column {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text(if (loggedIn) "Вход выполнен" else "Вход не выполнен", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        "TURN-данные берутся из звонка под вашим аккаунтом VK. Не больше ${TunnelManager.VK_ACCOUNT_MAX_WORKERS} потоков.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (loggedIn) {
+                                VkAuthWebViewManager.logout()
+                                sessionRefresh++
+                            } else {
+                                scope.launch {
+                                    loginBusy = true
+                                    try {
+                                        VkAuthWebViewManager.login(context).onFailure { error ->
+                                            Toast.makeText(context, error.message ?: "Ошибка входа в VK", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } finally {
+                                        loginBusy = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !loginBusy && !tunnelRunning,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (loggedIn) "Выйти из VK" else "Войти в VK")
+                    }
                 }
             }
             AnimatedVisibility(visible = captchaMethod == "manual") {

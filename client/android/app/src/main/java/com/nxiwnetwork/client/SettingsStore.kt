@@ -88,7 +88,7 @@ class SettingsStore(context: Context) {
         const val MAX_ANDROID_PING_BACKGROUND_INTERVAL_MS = 30 * 60 * 1000
         private val SPEED_METRIC_MODES = setOf("total", "up", "down")
         private val TRAFFIC_FINGERPRINTS = setOf("auto", "chrome", "safari", "firefox")
-        private val CAPTCHA_SOLVE_METHODS = setOf("manual", "call")
+        private val CAPTCHA_SOLVE_METHODS = setOf("manual", "call", "account")
 	
         // НОВЫЙ КЛЮЧ ДЛЯ MTU
         private val CUSTOM_MTU = intPreferencesKey("custom_mtu")
@@ -317,6 +317,7 @@ class SettingsStore(context: Context) {
         return when {
             normalized in CAPTCHA_SOLVE_METHODS -> normalized
             mode?.trim()?.lowercase() == "call" -> "call"
+            mode?.trim()?.lowercase() == "account" -> "account"
             else -> DEFAULT_CAPTCHA_SOLVE_METHOD
         }
     }
@@ -325,7 +326,12 @@ class SettingsStore(context: Context) {
         return when (mode?.trim()?.lowercase()) {
             "call" -> "call"
             "wv" -> "wv"
-            else -> if (normalizeCaptchaSolveMethod(method, mode) == "call") "call" else "wv"
+            "account" -> "account"
+            else -> when (normalizeCaptchaSolveMethod(method, mode)) {
+                "call" -> "call"
+                "account" -> "account"
+                else -> "wv"
+            }
         }
     }
 

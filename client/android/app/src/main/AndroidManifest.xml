@@ -114,6 +114,18 @@
         <receiver
             android:name=".CaptchaCancelReceiver"
             android:exported="false" />
+
+        <activity
+            android:name=".VkAuthActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <receiver
+            android:name=".VkAuthCancelReceiver"
+            android:exported="false" />
             
     </application>
 

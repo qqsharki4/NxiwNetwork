@@ -80,6 +80,8 @@ data class ActiveTunnelNode(
 object TunnelManager {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    const val VK_ACCOUNT_MAX_WORKERS = 4
+
     private var process: Process? = null
     private var readerJob: Job? = null
     @Volatile
@@ -88,6 +90,7 @@ object TunnelManager {
     private var metricsJob: Job? = null
     private var runtimeSettingsJob: Job? = null
     private var runtimeWorkerApplyJob: Job? = null
+    private var vkAuthJob: Job? = null
     private var wgHelper: WireGuardHelper? = null
     @Volatile private var processRestartExpected = false
     @Volatile private var processStopExpected = false
@@ -456,7 +459,8 @@ object TunnelManager {
                 }
 
                 val hashCount = hashList.size.coerceIn(1, 3)
-                val totalWorkers = params.workersPerHash.coerceIn(1, 128)
+                val maxWorkers = if (params.captchaMode == "account") VK_ACCOUNT_MAX_WORKERS else 128
+                val totalWorkers = params.workersPerHash.coerceIn(1, maxWorkers)
                 val keepaliveSeconds = params.clientKeepaliveSeconds.coerceIn(5, 60)
                 
                 val hashMode = if (activeHashIndex == 0) "Основной" else "Запасной"
@@ -761,6 +765,13 @@ object TunnelManager {
                         return@forEachLine
                     }
 
+                    if (lineTrim.startsWith("VK_AUTH_REQUIRED|")) {
+                        val hash = lineTrim.substringAfter("VK_AUTH_REQUIRED|").trim()
+                        vkAuthJob?.cancel()
+                        vkAuthJob = scope.launch { handleVkAuthRequired(hash) }
+                        return@forEachLine
+                    }
+
                     if (isError) {
                         when {
                             lineTrim.contains("Flood control", true) -> {
@@ -1015,7 +1026,7 @@ object TunnelManager {
                 if (workers <= 0) {
                     if (zeroWorkersSince == 0L) {
                         zeroWorkersSince = System.currentTimeMillis()
-                    } else if (System.currentTimeMillis() - zeroWorkersSince > 90_000 && !ManlCaptchaWebViewManager.isCaptchaPending) {
+                    } else if (System.currentTimeMillis() - zeroWorkersSince > 90_000 && !ManlCaptchaWebViewManager.isCaptchaPending && !VkAuthWebViewManager.isAuthPending) {
                         updateLog("watchdog", "⚠ Зомби-процесс (0 воркеров 90с). Перезапуск...", 50, true)
                         forceRegenerateUA = true
                         killProcess(keepRunning = true)
@@ -1079,6 +1090,8 @@ object TunnelManager {
         runtimeSettingsJob = null
         runtimeWorkerApplyJob?.cancel()
         runtimeWorkerApplyJob = null
+        vkAuthJob?.cancel()
+        vkAuthJob = null
         resetCoreMetrics()
         currentPingMs.value = 0
         val proc = process
@@ -1143,7 +1156,11 @@ object TunnelManager {
     }
 
     private fun normalizeRuntimeCaptchaMode(mode: String): String {
-        return if (mode.equals("call", ignoreCase = true)) "call" else "wv"
+        return when {
+            mode.equals("call", ignoreCase = true) -> "call"
+            mode.equals("account", ignoreCase = true) -> "account"
+            else -> "wv"
+        }
     }
 
     fun scheduleWorkerCountApply(workers: Int, delayMs: Long = 5_000L) {
@@ -1249,6 +1266,39 @@ object TunnelManager {
         }
 
         updateLog("captcha_wv_step_6", "[КАПЧА WBV] WebView уничтожен", 5, false)
+    }
+
+    private suspend fun handleVkAuthRequired(hash: String) {
+        val ctx = lastContext ?: run {
+            writeVkAuthResult("error:context is null")
+            return
+        }
+        updateLog("vk_account_auth", "[VK] Получение TURN через аккаунт...", 5, false)
+        val result = try {
+            VkAuthWebViewManager.authenticate(ctx, hash)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        result.onSuccess { creds ->
+            updateLog("vk_account_auth", "[VK] TURN получены ✓", 5, false)
+            writeVkAuthResult("$hash|${creds.toCorePayload()}")
+        }.onFailure { error ->
+            if (error is VkAuthCancelledException) {
+                handleCriticalError("Вход в VK отменён. Отключение.")
+            } else {
+                val message = error.message ?: error::class.java.simpleName
+                updateLog("vk_account_auth", "[VK] Ошибка входа: $message", 5, true)
+                writeVkAuthResult("error:$message")
+            }
+        }
+    }
+
+    private fun writeVkAuthResult(result: String) {
+        if (writeCoreCommand("TURN_CREDS|$result")) return
+        if (!running.value) return
+        updateLog("vk_account_write_err", "[VK] Ошибка записи результата в ядро", 200, true)
     }
 
     private fun writeCaptchaResult(result: String) {

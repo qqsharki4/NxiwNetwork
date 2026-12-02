@@ -117,13 +117,16 @@ class MainActivity : ComponentActivity() {
         var isForeground: Boolean
             get() = activeActivities > 0
             set(value) {}
+        var currentActivity: java.lang.ref.WeakReference<MainActivity>? = null
     }
 
     override fun onStart() {
         super.onStart()
         activeActivities++
+        currentActivity = java.lang.ref.WeakReference(this)
         TunnelManager.setAppForeground(true)
         ManlCaptchaWebViewManager.checkAndShowPendingCaptcha(this)
+        VkAuthWebViewManager.checkAndShowPending(this)
     }
 
     override fun onStop() {
