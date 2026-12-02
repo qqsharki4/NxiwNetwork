@@ -128,6 +128,7 @@ object VkAuthWebViewManager {
     }
 
     fun logout() {
+        VkCalls.resetSession()
         val cookies = CookieManager.getInstance()
         cookies.removeAllCookies(null)
         cookies.flush()
@@ -135,16 +136,27 @@ object VkAuthWebViewManager {
 
     suspend fun login(context: Context): Result<Unit> = withContext(Dispatchers.Main) {
         authMutex.withLock {
-            runVisible(context.applicationContext, null).map { }
+            runVisible(context.applicationContext, null).map { }.onSuccess { VkCalls.resetSession() }
         }
     }
 
-    suspend fun authenticate(context: Context, hash: String): Result<VkTurnCreds> = withContext(Dispatchers.Main) {
+    suspend fun authenticate(
+        context: Context,
+        hash: String,
+        allowInteractive: Boolean
+    ): Result<VkTurnCreds> = withContext(Dispatchers.Main) {
         authMutex.withLock {
             val appContext = context.applicationContext
             if (hasSession()) {
-                val silent = joinSilently(appContext, hash)
-                if (silent.isSuccess || silent.exceptionOrNull() is VkCallNotFoundException) {
+                val state = VkCalls.check(appContext, hash)
+                if (state == VkCallState.ENDED) {
+                    return@withLock Result.failure(VkCallNotFoundException())
+                }
+                var silent = joinSilently(appContext, hash)
+                if (state == VkCallState.ALIVE && silent.isFailure && silent.exceptionOrNull() !is VkCallNotFoundException) {
+                    silent = joinSilently(appContext, hash)
+                }
+                if (silent.isSuccess || silent.exceptionOrNull() is VkCallNotFoundException || !allowInteractive) {
                     return@withLock silent
                 }
             }

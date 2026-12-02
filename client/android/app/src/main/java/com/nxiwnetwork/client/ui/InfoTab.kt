@@ -1678,10 +1678,35 @@ fun PerformanceSettings(onBack: () -> Unit) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Text(if (loggedIn) "Вход выполнен" else "Вход не выполнен", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
-                        "TURN-данные берутся из звонка под вашим аккаунтом VK. Не больше ${TunnelManager.VK_ACCOUNT_MAX_WORKERS} потоков.",
+                        "TURN-данные берутся из звонка под вашим аккаунтом VK.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    val accountPerHash by settingsStore.vkAccountWorkersPerHash.collectAsStateWithLifecycle(SettingsStore.DEFAULT_VK_ACCOUNT_WORKERS_PER_HASH)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Потоков на ссылку", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("$accountPerHash", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    Slider(
+                        value = accountPerHash.toFloat(),
+                        onValueChange = { value ->
+                            val next = value.roundToInt()
+                            if (next != accountPerHash) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scope.launch { settingsStore.saveVkAccountWorkersPerHash(next) }
+                            }
+                        },
+                        valueRange = 1f..SettingsStore.MAX_VK_ACCOUNT_WORKERS_PER_HASH.toFloat(),
+                        steps = SettingsStore.MAX_VK_ACCOUNT_WORKERS_PER_HASH - 2,
+                        enabled = !tunnelRunning
+                    )
+                    Text(
+                        "Всего потоков — это число, умноженное на количество ссылок. Общий ползунок потоков в этом режиме не действует.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
                     )
                     Spacer(Modifier.height(12.dp))
                     Button(

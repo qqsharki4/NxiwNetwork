@@ -80,7 +80,10 @@ data class ActiveTunnelNode(
 object TunnelManager {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    const val VK_ACCOUNT_MAX_WORKERS = 4
+    private val replacedVkHashes = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val vkReplaceMutex = kotlinx.coroutines.sync.Mutex()
+    private val startGeneration = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var vkCallJoined = false
 
     private var process: Process? = null
     private var readerJob: Job? = null
@@ -422,7 +425,8 @@ object TunnelManager {
         
         val appContext = context.applicationContext 
         lastContext = appContext
-        
+        val generation = startGeneration.incrementAndGet()
+
         if (!isSwitching) {
             clearLogs()
             floodCount = 0
@@ -446,7 +450,7 @@ object TunnelManager {
             try {
                 val targetHash = if (activeHashIndex == 0) params.vkHashes else params.secondaryVkHash
                 
-                val hashList = normalizeVkHashList(targetHash)
+                var hashList = normalizeVkHashList(targetHash)
                     .split(",")
                     .filter { it.isNotEmpty() }
                     .take(3)
@@ -458,9 +462,33 @@ object TunnelManager {
                     return@launch
                 }
 
+                val accountMode = params.captchaMode == "account"
+                if (accountMode) {
+                    running.value = true
+                    updateWidgetState()
+                    stats.value = "VK: проверка звонков…"
+                    hashList = hashList.map { replacedVkHashes[it] ?: it }.distinct()
+                    val ended = hashList.filter { VkCalls.check(appContext, it) == VkCallState.ENDED }
+                    if (generation != startGeneration.get()) return@launch
+                    if (ended.isNotEmpty()) {
+                        updateLog("vk_calls_ended", "[VK] Завершённых звонков: ${ended.size} из ${hashList.size}", 5, true)
+                        replaceEndedCalls(appContext, ended)
+                        if (generation != startGeneration.get()) return@launch
+                        hashList = hashList.mapNotNull { if (it in ended) replacedVkHashes[it] else it }
+                    }
+                    if (hashList.isEmpty()) {
+                        handleHashError()
+                        return@launch
+                    }
+                }
+
                 val hashCount = hashList.size.coerceIn(1, 3)
-                val maxWorkers = if (params.captchaMode == "account") VK_ACCOUNT_MAX_WORKERS else 128
-                val totalWorkers = params.workersPerHash.coerceIn(1, maxWorkers)
+                val accountPerHash = SettingsStore(appContext).vkAccountWorkersPerHash.first()
+                val totalWorkers = if (accountMode) {
+                    accountPerHash * hashCount
+                } else {
+                    params.workersPerHash.coerceIn(1, 128)
+                }
                 val keepaliveSeconds = params.clientKeepaliveSeconds.coerceIn(5, 60)
                 
                 val hashMode = if (activeHashIndex == 0) "Основной" else "Запасной"
@@ -573,6 +601,10 @@ object TunnelManager {
                 cmd.add(if (params.protocol == "tcp") "-tcp" else "-udp")
                 cmd.add("-captcha-mode")
                 cmd.add(params.captchaMode)
+                if (accountMode) {
+                    cmd.add("-account-per-hash")
+                    cmd.add(accountPerHash.toString())
+                }
                 cmd.add("-fingerprint")
                 cmd.add(settingsStore.trafficFingerprint.first())
 
@@ -593,6 +625,7 @@ object TunnelManager {
                 val env = pb.environment()
                 env["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
 
+                vkCallJoined = false
                 process = pb.start()
                 coreProcessPid.value = process?.safePid()
                 running.value = true
@@ -796,6 +829,7 @@ object TunnelManager {
                                 }
                             }
                             lineTrim.contains("9000") || lineTrim.contains("Call not found", true) -> {
+                                if (currentParams?.captchaMode == "account" && activeWorkers.value > 0) return@forEachLine
                                 currentHashErrorCount++
                                 if (currentHashErrorCount >= 10) {
                                     handleHashError()
@@ -1092,6 +1126,7 @@ object TunnelManager {
         runtimeWorkerApplyJob = null
         vkAuthJob?.cancel()
         vkAuthJob = null
+        startGeneration.incrementAndGet()
         resetCoreMetrics()
         currentPingMs.value = 0
         val proc = process
@@ -1275,23 +1310,60 @@ object TunnelManager {
         }
         updateLog("vk_account_auth", "[VK] Получение TURN через аккаунт...", 5, false)
         val result = try {
-            VkAuthWebViewManager.authenticate(ctx, hash)
+            VkAuthWebViewManager.authenticate(ctx, hash, !vkCallJoined || !VkAuthWebViewManager.hasSession())
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
         result.onSuccess { creds ->
+            vkCallJoined = true
             updateLog("vk_account_auth", "[VK] TURN получены ✓", 5, false)
             writeVkAuthResult("$hash|${creds.toCorePayload()}")
         }.onFailure { error ->
             if (error is VkAuthCancelledException) {
                 handleCriticalError("Вход в VK отменён. Отключение.")
             } else {
+                if (error is VkCallNotFoundException) {
+                    VkCalls.markEnded(hash)
+                    replaceEndedCallWhileRunning(ctx.applicationContext, hash)
+                }
                 val message = error.message ?: error::class.java.simpleName
                 updateLog("vk_account_auth", "[VK] Ошибка входа: $message", 5, true)
                 writeVkAuthResult("error:$message")
             }
+        }
+    }
+
+    private suspend fun replaceEndedCalls(context: Context, dead: List<String>) {
+        vkReplaceMutex.lock()
+        try {
+            val missing = dead.filter { !replacedVkHashes.containsKey(it) }
+            if (missing.isEmpty()) return
+            VkCalls.createCalls(context, missing.size)
+                .onSuccess { fresh ->
+                    val pairs = missing.zip(fresh)
+                    pairs.forEach { (old, new) -> replacedVkHashes[old] = new }
+                    SettingsStore(context).replaceVkHashes(pairs.map { it.first }, pairs.map { it.second })
+                    updateLog("vk_calls_replaced", "[VK] Заменено звонков: ${pairs.size} из ${missing.size}", 5, false)
+                }
+                .onFailure { error ->
+                    updateLog("vk_calls_replace_err", "[VK] Не удалось заменить звонки: ${error.message}", 5, true)
+                }
+        } finally {
+            vkReplaceMutex.unlock()
+        }
+    }
+
+    private fun replaceEndedCallWhileRunning(context: Context, hash: String) {
+        if (replacedVkHashes.containsKey(hash)) return
+        scope.launch {
+            replaceEndedCalls(context, listOf(hash))
+            val params = currentParams ?: return@launch
+            if (!replacedVkHashes.containsKey(hash) || !running.value || activeWorkers.value > 0) return@launch
+            killProcess(keepRunning = true)
+            delay(1500)
+            if (running.value) start(context, params, isSwitching = true)
         }
     }
 

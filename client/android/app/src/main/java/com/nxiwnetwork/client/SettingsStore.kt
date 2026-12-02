@@ -89,6 +89,9 @@ class SettingsStore(context: Context) {
         private val SPEED_METRIC_MODES = setOf("total", "up", "down")
         private val TRAFFIC_FINGERPRINTS = setOf("auto", "chrome", "safari", "firefox")
         private val CAPTCHA_SOLVE_METHODS = setOf("manual", "call", "account")
+        const val DEFAULT_VK_ACCOUNT_WORKERS_PER_HASH = 8
+        const val MAX_VK_ACCOUNT_WORKERS_PER_HASH = 10
+        private val VK_ACCOUNT_WORKERS_PER_HASH = intPreferencesKey("vk_account_workers_per_hash")
 	
         // НОВЫЙ КЛЮЧ ДЛЯ MTU
         private val CUSTOM_MTU = intPreferencesKey("custom_mtu")
@@ -209,6 +212,24 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs -> prefs[PEER] = peer; prefs[VK_HASHES] = normalizeVkHashList(vkHashes); prefs[SECONDARY_VK_HASH] = normalizeVkHashInput(secondaryVkHash); prefs[WORKERS_PER_HASH] = workersPerHash; prefs[PROTOCOL] = protocol; prefs[LISTEN_PORT] = listenPort; prefs[SNI] = sni }
     }
     suspend fun saveVkHashes(vkHashes: String) { dataStore.edit { prefs -> prefs[VK_HASHES] = normalizeVkHashList(vkHashes) } }
+    val vkAccountWorkersPerHash: Flow<Int> = dataStore.data.map {
+        (it[VK_ACCOUNT_WORKERS_PER_HASH] ?: DEFAULT_VK_ACCOUNT_WORKERS_PER_HASH).coerceIn(1, MAX_VK_ACCOUNT_WORKERS_PER_HASH)
+    }
+    suspend fun saveVkAccountWorkersPerHash(value: Int) {
+        dataStore.edit { prefs -> prefs[VK_ACCOUNT_WORKERS_PER_HASH] = value.coerceIn(1, MAX_VK_ACCOUNT_WORKERS_PER_HASH) }
+    }
+    suspend fun replaceVkHashes(dead: Collection<String>, fresh: List<String>) {
+        dataStore.edit { prefs ->
+            val queue = ArrayDeque(fresh)
+            fun replace(current: String): String = normalizeVkHashList(current)
+                .split(",")
+                .filter { it.isNotEmpty() }
+                .mapNotNull { if (it in dead) queue.removeFirstOrNull() else it }
+                .joinToString(",")
+            prefs[VK_HASHES] = replace(prefs[VK_HASHES].orEmpty())
+            prefs[SECONDARY_VK_HASH] = replace(prefs[SECONDARY_VK_HASH].orEmpty())
+        }
+    }
     suspend fun saveWorkersPerHash(workersPerHash: Int) { dataStore.edit { prefs -> prefs[WORKERS_PER_HASH] = workersPerHash.coerceIn(1, 72) } }
     suspend fun saveProtocol(protocol: String) { dataStore.edit { prefs -> prefs[PROTOCOL] = if (protocol == "tcp") "tcp" else "udp" } }
     suspend fun saveUserAgent(ua: String) { dataStore.edit { prefs -> prefs[USER_AGENT] = ua } }
