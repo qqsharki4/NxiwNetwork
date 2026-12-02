@@ -2,16 +2,21 @@ use anyhow::{bail, Context, Result};
 use base64::Engine;
 use serde_json::Value;
 use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::sync::{broadcast, Mutex};
 use tokio::time;
 
-use super::{clean_turn_url, json_f64, json_str, Credentials, MAX_RUNTIME_WORKERS};
+use super::{
+    clean_turn_url, json_f64, json_str, Credentials, MAX_RUNTIME_WORKERS, WORKERS_PER_GROUP,
+};
 
-const ACCOUNT_MAX_WORKERS: usize = 4;
+pub const ACCOUNT_DEFAULT_WORKERS_PER_HASH: usize = 8;
+const ACCOUNT_MAX_WORKERS_PER_HASH: usize = 10;
 const ACCOUNT_AUTH_TIMEOUT: Duration = Duration::from_secs(360);
 
+static GROUP_WORKER_LIMIT: AtomicUsize = AtomicUsize::new(WORKERS_PER_GROUP);
 static ACCOUNT_AUTH_GATE: Mutex<()> = Mutex::const_new(());
 static TURN_CREDS: OnceLock<broadcast::Sender<String>> = OnceLock::new();
 
@@ -19,12 +24,17 @@ fn turn_creds_channel() -> &'static broadcast::Sender<String> {
     TURN_CREDS.get_or_init(|| broadcast::channel(8).0)
 }
 
-pub fn max_workers_for_mode(mode: &str) -> usize {
-    if mode == "account" {
-        ACCOUNT_MAX_WORKERS
-    } else {
-        MAX_RUNTIME_WORKERS
-    }
+pub fn apply_account_plan(per_hash: usize, hash_count: usize) -> usize {
+    let per_hash = match per_hash {
+        0 => ACCOUNT_DEFAULT_WORKERS_PER_HASH,
+        value => value.min(ACCOUNT_MAX_WORKERS_PER_HASH),
+    };
+    GROUP_WORKER_LIMIT.store(per_hash, Ordering::Relaxed);
+    (per_hash * hash_count).clamp(1, MAX_RUNTIME_WORKERS)
+}
+
+pub fn group_worker_limit() -> usize {
+    GROUP_WORKER_LIMIT.load(Ordering::Relaxed)
 }
 
 pub fn push_turn_creds_result(result: &str) {

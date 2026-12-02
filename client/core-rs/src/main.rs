@@ -308,6 +308,7 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
     let mut fingerprint = "auto".to_string();
     let mut captcha_mode = "auto".to_string();
     let mut keepalive_seconds = 10u64;
+    let mut account_per_hash = creds_account::ACCOUNT_DEFAULT_WORKERS_PER_HASH;
     let mut turn_host = None;
     let mut turn_port = None;
     let mut vk_app_id = DEFAULT_VK_APP_ID.to_string();
@@ -330,6 +331,11 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
             "-user-agent" => user_agent = next_value(args, &mut index),
             "-fingerprint" => fingerprint = normalize_fingerprint(&next_value(args, &mut index)),
             "-captcha-mode" => captcha_mode = normalize_captcha_mode(&next_value(args, &mut index)),
+            "-account-per-hash" => {
+                account_per_hash = next_value(args, &mut index)
+                    .parse()
+                    .unwrap_or(account_per_hash)
+            }
             "-keepalive-sec" => {
                 keepalive_seconds = next_value(args, &mut index)
                     .parse()
@@ -359,7 +365,11 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
     if !use_tcp && !use_udp {
         use_tcp = true;
     }
-    workers = workers.clamp(1, creds_account::max_workers_for_mode(&captcha_mode));
+    workers = if captcha_mode == "account" {
+        creds_account::apply_account_plan(account_per_hash, hashes.len())
+    } else {
+        workers.clamp(1, MAX_RUNTIME_WORKERS)
+    };
     keepalive_seconds = keepalive_seconds.clamp(5, 60);
     if wrap_transport && password.is_empty() {
         bail!("[КЛИЕНТ] WRAP: empty password");
@@ -801,8 +811,10 @@ async fn worker_supervisor(
                 if changed.is_err() {
                     continue;
                 }
-                let requested = (*worker_target_rx.borrow())
-                    .clamp(1, creds_account::max_workers_for_mode(&args.captcha_mode));
+                if args.captcha_mode == "account" {
+                    continue;
+                }
+                let requested = (*worker_target_rx.borrow()).clamp(1, MAX_RUNTIME_WORKERS);
                 if requested == current_workers {
                     println!("[CONTROL] Воркеров уже {requested}, изменений нет");
                     continue;
@@ -968,7 +980,7 @@ fn start_group(
 fn group_count_for_workers(workers: usize) -> usize {
     workers
         .clamp(1, MAX_RUNTIME_WORKERS)
-        .div_ceil(WORKERS_PER_GROUP)
+        .div_ceil(creds_account::group_worker_limit())
 }
 
 fn group_size_for_workers(total_workers: usize, group_id: usize) -> usize {
@@ -976,11 +988,12 @@ fn group_size_for_workers(total_workers: usize, group_id: usize) -> usize {
         return 0;
     }
     let total_workers = total_workers.clamp(1, MAX_RUNTIME_WORKERS);
-    let start = (group_id - 1) * WORKERS_PER_GROUP;
+    let limit = creds_account::group_worker_limit();
+    let start = (group_id - 1) * limit;
     if start >= total_workers {
         return 0;
     }
-    (total_workers - start).min(WORKERS_PER_GROUP)
+    (total_workers - start).min(limit)
 }
 
 async fn stop_group(handle: GroupHandle) {

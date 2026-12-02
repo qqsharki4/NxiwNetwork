@@ -160,6 +160,7 @@ func main() {
 	captchaModeFlag := flag.String("captcha-mode", "auto", "режим капчи: auto или wv")
 	trafficFingerprint := flag.String("fingerprint", "auto", "fingerprint трафика: auto, chrome, safari, firefox")
 	keepaliveSeconds := flag.Int("keepalive-sec", 10, "интервал keepalive клиента в секундах (5-60)")
+	accountPerHash := flag.Int("account-per-hash", accountDefaultWorkersPerHash, "потоков на одну ссылку в режиме аккаунта VK (1-10)")
 
 	flag.Parse()
 
@@ -191,8 +192,10 @@ func main() {
 	}
 
 	// Лимит воркеров
-	if limit := maxWorkersForMode(); *numW > limit {
-		*numW = limit
+	if getCaptchaMode() == "account" {
+		*numW = applyAccountPlan(*accountPerHash, len(hashes))
+	} else if *numW > maxRuntimeWorkers {
+		*numW = maxRuntimeWorkers
 	}
 	if *numW < 1 {
 		*numW = 1
@@ -244,7 +247,7 @@ func main() {
 
 	log.Println("[КЛИЕНТ] ═══════════════════════════════════════")
 	log.Printf("[КЛИЕНТ] VK App: %s", *appID)
-	log.Printf("[КЛИЕНТ] Воркеров: %d (групп: %d, до %d в группе)", *numW, numGroups, workersPerGroup)
+	log.Printf("[КЛИЕНТ] Воркеров: %d (групп: %d, до %d в группе)", *numW, numGroups, groupWorkerLimit)
 	log.Printf("[КЛИЕНТ] Хешей: %d", len(hashes))
 	log.Printf("[КЛИЕНТ] Слушаю: %s | Пир: %s", *listen, *peerAddr)
 	proto := "TCP"
@@ -359,20 +362,20 @@ func groupCountForWorkers(workers int) int {
 	if workers < 1 {
 		workers = 1
 	}
-	return (workers + workersPerGroup - 1) / workersPerGroup
+	return (workers + groupWorkerLimit - 1) / groupWorkerLimit
 }
 
 func groupSizeForWorkers(totalWorkers, groupID int) int {
 	if totalWorkers < 1 || groupID < 1 {
 		return 0
 	}
-	start := (groupID - 1) * workersPerGroup
+	start := (groupID - 1) * groupWorkerLimit
 	if start >= totalWorkers {
 		return 0
 	}
 	size := totalWorkers - start
-	if size > workersPerGroup {
-		size = workersPerGroup
+	if size > groupWorkerLimit {
+		size = groupWorkerLimit
 	}
 	return size
 }
@@ -403,8 +406,11 @@ func (s *workerSupervisor) Run(ctx context.Context, initialWorkers int, resizeCh
 			if requested < 1 {
 				requested = 1
 			}
-			if limit := maxWorkersForMode(); requested > limit {
-				requested = limit
+			if getCaptchaMode() == "account" {
+				continue
+			}
+			if requested > maxRuntimeWorkers {
+				requested = maxRuntimeWorkers
 			}
 			if requested == currentWorkers {
 				log.Printf("[CONTROL] Воркеров уже %d, изменений нет", requested)

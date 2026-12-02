@@ -12,20 +12,26 @@ import (
 )
 
 const (
-	accountMaxWorkers  = 4
-	accountAuthTimeout = 6 * time.Minute
+	accountDefaultWorkersPerHash = 8
+	accountMaxWorkersPerHash     = 10
+	accountAuthTimeout           = 6 * time.Minute
 )
 
 var (
 	turnCredsResultCh = make(chan string, 1)
 	accountAuthSem    = make(chan struct{}, 1)
+	groupWorkerLimit  = workersPerGroup
 )
 
-func maxWorkersForMode() int {
-	if getCaptchaMode() == "account" {
-		return accountMaxWorkers
+func applyAccountPlan(perHash, hashCount int) int {
+	if perHash <= 0 {
+		perHash = accountDefaultWorkersPerHash
 	}
-	return maxRuntimeWorkers
+	if perHash > accountMaxWorkersPerHash {
+		perHash = accountMaxWorkersPerHash
+	}
+	groupWorkerLimit = perHash
+	return min(perHash*hashCount, maxRuntimeWorkers)
 }
 
 func drainTurnCredsResult() {
