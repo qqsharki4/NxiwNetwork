@@ -3,6 +3,7 @@ use getrandom::getrandom;
 use hkdf::Hkdf;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
 use sha2::Sha256;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 const WRAP_KEY_LEN: usize = 32;
@@ -10,6 +11,24 @@ const RTP_HEADER_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 const RTP_PAYLOAD_TYPE: u8 = 111;
 const DEFAULT_PADDING_MAX: usize = 24;
+const VIDEO_PAYLOAD_TYPE: u8 = 96;
+const VIDEO_PADDING_MAX: usize = 60;
+const AUDIO_TS_STEP: u32 = 960;
+const VIDEO_TS_STEP: u32 = 3000;
+
+static VIDEO_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_obfs_mode(mode: &str) {
+    VIDEO_MODE.store(mode.trim().eq_ignore_ascii_case("video"), Ordering::Relaxed);
+}
+
+pub fn obfs_mode() -> &'static str {
+    if VIDEO_MODE.load(Ordering::Relaxed) {
+        "video"
+    } else {
+        "audio"
+    }
+}
 const RNG_FALLBACK: u64 = 0x9e3779b97f4a7c15;
 
 pub fn derive_wrap_key(password: &str) -> Result<[u8; WRAP_KEY_LEN]> {
@@ -42,7 +61,7 @@ impl ObfsCodec {
     }
 
     pub fn max_wire_len(payload_len: usize) -> usize {
-        RTP_HEADER_LEN + payload_len + TAG_LEN + DEFAULT_PADDING_MAX
+        RTP_HEADER_LEN + payload_len + TAG_LEN + VIDEO_PADDING_MAX
     }
 
     pub fn wrap_packet_to(&self, payload: &[u8], out: &mut Vec<u8>) -> Result<usize> {
@@ -58,7 +77,7 @@ impl ObfsCodec {
             let seq = state.seq;
             let ts = state.ts;
             state.seq = state.seq.wrapping_add(1);
-            state.ts = state.ts.wrapping_add(960);
+            state.ts = state.ts.wrapping_add(self.cfg.ts_step);
 
             let mut pad_rand = 0usize;
             let mut pad_seed = state.rng;
@@ -147,16 +166,19 @@ struct ObfsConfig {
     ssrc: u32,
     payload_type: u8,
     padding_max: usize,
+    ts_step: u32,
 }
 
 impl ObfsConfig {
     fn new() -> Self {
         let mut buf = [0u8; 4];
         let _ = getrandom(&mut buf);
+        let video = VIDEO_MODE.load(Ordering::Relaxed);
         Self {
             ssrc: u32::from_be_bytes(buf),
-            payload_type: RTP_PAYLOAD_TYPE,
-            padding_max: DEFAULT_PADDING_MAX,
+            payload_type: if video { VIDEO_PAYLOAD_TYPE } else { RTP_PAYLOAD_TYPE },
+            padding_max: if video { VIDEO_PADDING_MAX } else { DEFAULT_PADDING_MAX },
+            ts_step: if video { VIDEO_TS_STEP } else { AUDIO_TS_STEP },
         }
     }
 }
@@ -210,5 +232,8 @@ fn obfs_fill_padding(dst: &mut [u8], mut seed: u64) {
 }
 
 fn is_rtp_packet(wire: &[u8]) -> bool {
-    wire.len() >= RTP_HEADER_LEN + 1 && (wire[0] >> 6) == 2 && wire[1] & 0x7F == RTP_PAYLOAD_TYPE
+    let pt = if wire.len() > 1 { wire[1] & 0x7F } else { 0 };
+    wire.len() >= RTP_HEADER_LEN + 1
+        && (wire[0] >> 6) == 2
+        && (pt == RTP_PAYLOAD_TYPE || pt == VIDEO_PAYLOAD_TYPE)
 }

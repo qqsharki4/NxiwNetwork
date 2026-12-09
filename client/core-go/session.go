@@ -223,7 +223,7 @@ func RunSession(
 		if cipherErr != nil {
 			return false, cipherErr
 		}
-		obfsCfg = NewObfsConfig()
+		obfsCfg = NewObfsConfigFor(obfsMode)
 		obfsWriteState = NewObfsState()
 	}
 

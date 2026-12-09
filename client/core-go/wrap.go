@@ -11,6 +11,8 @@ import (
 
 const wrapKeyLen = 32
 
+var obfsMode = "audio"
+
 func deriveWrapKey(password string) ([]byte, error) {
 	if password == "" {
 		return nil, errors.New("empty password")

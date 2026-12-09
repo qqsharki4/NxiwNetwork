@@ -149,6 +149,7 @@ func main() {
 	peerFallback := flag.String("peer-fallback", "", "последний известный IP ноды, если домен не разрешился")
 	mtuOverride := flag.Int("mtu", 0, "MTU для WireGuard-конфига")
 	noDns := flag.Bool("nodns", false, "отключить DNS Яндекса")
+	obfsModeFlag := flag.String("obfs", "audio", "маскировка WRAP: audio или video")
 	wrapMode := flag.Bool("wrap", false, "включить WRAP/OBFS поверх DTLS (требует серверный wrap-listen)")
 
 	appID := flag.String("vk-app-id", "6287487", "VK App ID")
@@ -207,6 +208,9 @@ func main() {
 		*keepaliveSeconds = 60
 	}
 	keepaliveInterval := time.Duration(*keepaliveSeconds) * time.Second
+	if *obfsModeFlag == "video" {
+		obfsMode = "video"
+	}
 	var wrapKey []byte
 	if *wrapMode {
 		wrapKey, err = deriveWrapKey(*connPassword)
@@ -260,7 +264,7 @@ func main() {
 	log.Printf("[КЛИЕНТ] Fingerprint: %s", activeFingerprintForLog(*userAgent))
 	log.Printf("[КЛИЕНТ] Keepalive: %d сек", *keepaliveSeconds)
 	if *wrapMode {
-		log.Printf("[КЛИЕНТ] WRAP/OBFS: ON")
+		log.Printf("[КЛИЕНТ] WRAP/OBFS: ON (%s)", obfsMode)
 	} else {
 		log.Printf("[КЛИЕНТ] WRAP/OBFS: OFF")
 	}

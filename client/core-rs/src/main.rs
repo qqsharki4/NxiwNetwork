@@ -233,7 +233,11 @@ async fn run() -> Result<()> {
     println!("[КЛИЕНТ] Keepalive: {} сек", args.keepalive.as_secs());
     println!(
         "[КЛИЕНТ] WRAP/OBFS: {}",
-        if args.wrap_transport { "ON" } else { "OFF" }
+        if args.wrap_transport {
+            format!("ON ({})", obfs::obfs_mode())
+        } else {
+            "OFF".to_string()
+        }
     );
     if args.split_tunnel {
         println!("[КЛИЕНТ] Split tunnel: включён");
@@ -331,6 +335,7 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
             "-user-agent" => user_agent = next_value(args, &mut index),
             "-fingerprint" => fingerprint = normalize_fingerprint(&next_value(args, &mut index)),
             "-captcha-mode" => captcha_mode = normalize_captcha_mode(&next_value(args, &mut index)),
+            "-obfs" => obfs::set_obfs_mode(&next_value(args, &mut index)),
             "-account-per-hash" => {
                 account_per_hash = next_value(args, &mut index)
                     .parse()
