@@ -110,6 +110,7 @@ class SettingsStore(context: Context) {
         private val NODE_DNS = stringPreferencesKey("node_dns")
         private val NODE_DNS_IP = stringPreferencesKey("node_dns_ip")
         private val ORB_STYLE = stringPreferencesKey("orb_style")
+        private val DEBUG_VPN_SERVICE_DISABLED = booleanPreferencesKey("debug_vpn_service_disabled")
         private val SWIPE_BETWEEN_TABS = booleanPreferencesKey("swipe_between_tabs")
         private val NODE_LAST_IPS = stringPreferencesKey("node_last_ips")
     }
@@ -192,7 +193,8 @@ class SettingsStore(context: Context) {
 	
     // НОВЫЙ FLOW ДЛЯ MTU (0 = Авто)
     val customMtu: Flow<Int> = dataStore.data.map { it[CUSTOM_MTU] ?: 0 }
-  
+
+  
     val customDnsIp: Flow<String> = dataStore.data.map { it[CUSTOM_DNS_IP] ?: "1.1.1.1" }
     suspend fun saveCustomDnsIp(ip: String) { dataStore.edit { prefs -> prefs[CUSTOM_DNS_IP] = ip } }
     val nodeDns: Flow<String> = dataStore.data.map { it[NODE_DNS] ?: "system" }
@@ -201,6 +203,8 @@ class SettingsStore(context: Context) {
     suspend fun saveNodeDnsIp(ip: String) { dataStore.edit { prefs -> prefs[NODE_DNS_IP] = ip } }
     val orbStyle: Flow<String> = dataStore.data.map { it[ORB_STYLE] ?: "wave" }
     suspend fun saveOrbStyle(style: String) { dataStore.edit { prefs -> prefs[ORB_STYLE] = style } }
+    val debugVpnServiceDisabled: Flow<Boolean> = dataStore.data.map { it[DEBUG_VPN_SERVICE_DISABLED] ?: false }
+    suspend fun saveDebugVpnServiceDisabled(disabled: Boolean) { dataStore.edit { prefs -> prefs[DEBUG_VPN_SERVICE_DISABLED] = disabled } }
     val swipeBetweenTabs: Flow<Boolean> = dataStore.data.map { it[SWIPE_BETWEEN_TABS] ?: true }
     suspend fun saveSwipeBetweenTabs(enabled: Boolean) { dataStore.edit { prefs -> prefs[SWIPE_BETWEEN_TABS] = enabled } }
     suspend fun lastNodeIp(host: String): String {

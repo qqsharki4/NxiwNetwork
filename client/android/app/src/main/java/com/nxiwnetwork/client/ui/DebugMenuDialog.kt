@@ -41,6 +41,7 @@ import com.nxiwnetwork.client.CoreBackend
 import com.nxiwnetwork.client.CoreTrafficMetrics
 import com.nxiwnetwork.client.ProcessDiagnostics
 import com.nxiwnetwork.client.SettingsStore
+import com.nxiwnetwork.client.WireGuardHelper
 import com.nxiwnetwork.client.StorageDiagnostics
 import com.nxiwnetwork.client.TunnelManager
 import com.nxiwnetwork.client.TrafficDiagnostics
@@ -84,6 +85,7 @@ internal fun DebugMenuDialog(appVersionName: String, onDismiss: () -> Unit) {
     val manualCaptchaOverlay by settingsStore.manualCaptchaOverlay.collectAsStateWithLifecycle(false)
     val disableRuntimeWorkerApply by settingsStore.disableRuntimeWorkerApply.collectAsStateWithLifecycle(false)
     val suppressBatteryOptimizationPrompt by settingsStore.suppressBatteryOptimizationPrompt.collectAsStateWithLifecycle(false)
+    val vpnServiceDisabled by settingsStore.debugVpnServiceDisabled.collectAsStateWithLifecycle(false)
     val tunnelRunning by TunnelManager.running.collectAsStateWithLifecycle()
     val activeBackend by TunnelManager.activeCoreBackend.collectAsStateWithLifecycle()
     val coreProtocolMode by TunnelManager.coreProtocolMode.collectAsStateWithLifecycle()
@@ -249,6 +251,19 @@ internal fun DebugMenuDialog(appVersionName: String, onDismiss: () -> Unit) {
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    DebugSwitchRow(
+                        "Отключить VpnService",
+                        "Для тестов: ядро и воркеры работают как обычно, но Android-туннель не поднимается и чужой VPN не сбивается. Действует сразу: включил — туннель убирается, выключил — поднимается.",
+                        vpnServiceDisabled
+                    ) { disabled ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        scope.launch {
+                            settingsStore.saveDebugVpnServiceDisabled(disabled)
+                            runCatching { WireGuardHelper(appContext).syncDebugVpnService() }
+                                .onFailure { Toast.makeText(context, it.message ?: "Не удалось применить переключатель", Toast.LENGTH_LONG).show() }
+                        }
+                    }
+
                     DebugSectionTitle("Состояние")
                     DebugInfoRow("Версия", "$appVersionName ($versionCode)")
                     DebugInfoRow("Пакет", appContext.packageName)
@@ -736,10 +751,9 @@ private fun DebugMaterial3ExpressivePreview() {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TonalToggleButton(
+            FilledTonalToggleButton(
                 checked = tonalChecked,
-                onCheckedChange = { tonalChecked = it },
-                shapes = ToggleButtonDefaults.shapes()
+                onCheckedChange = { tonalChecked = it }
             ) {
                 Icon(Icons.Default.Tune, null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
                 Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
@@ -747,8 +761,7 @@ private fun DebugMaterial3ExpressivePreview() {
             }
             OutlinedToggleButton(
                 checked = outlinedChecked,
-                onCheckedChange = { outlinedChecked = it },
-                shapes = ToggleButtonDefaults.shapes()
+                onCheckedChange = { outlinedChecked = it }
             ) {
                 Icon(Icons.Default.Route, null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
                 Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
@@ -956,7 +969,7 @@ private fun DebugSwitchRow(title: String, description: String, checked: Boolean,
             Spacer(Modifier.height(3.dp))
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

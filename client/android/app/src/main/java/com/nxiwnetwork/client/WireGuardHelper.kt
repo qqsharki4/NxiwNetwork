@@ -38,6 +38,12 @@ class WireGuardHelper(context: Context) {
 
     private suspend fun startTunnelLocked(configString: String) = withContext(Dispatchers.IO) {
         try {
+            if (SettingsStore(appContext).debugVpnServiceDisabled.first()) {
+                stopTunnelLocked()
+                TunnelManager.updateLog("debug_vpn_disabled", "[DEBUG] VpnService отключён, Android-туннель не поднимается", 5)
+                return@withContext
+            }
+
             if (VpnService.prepare(appContext) != null) {
                 throw IllegalStateException("VPN-разрешение не выдано")
             }
@@ -174,17 +180,29 @@ class WireGuardHelper(context: Context) {
         }
     }
 
-    suspend fun stopTunnel() = wgMutex.withLock {
+    suspend fun stopTunnel() = wgMutex.withLock { stopTunnelLocked() }
+
+    suspend fun syncDebugVpnService() = wgMutex.withLock {
         withContext(Dispatchers.IO) {
-            try {
-                sharedTunnel?.let {
-                    backend.setState(it, Tunnel.State.DOWN, null)
-                    sharedTunnel = null
-                    Log.d("WG", "WireGuard tunnel stopped")
-                }
-            } catch (e: Exception) {
-                Log.e("WG", "Failed to stop WireGuard: ${e.readableMessage()}")
+            if (SettingsStore(appContext).debugVpnServiceDisabled.first()) {
+                stopTunnelLocked()
+                return@withContext
             }
+            if (!TunnelManager.running.value || sharedTunnel != null) return@withContext
+            val config = TunnelManager.config.value ?: return@withContext
+            startTunnelLocked(config)
+        }
+    }
+
+    private suspend fun stopTunnelLocked() = withContext(Dispatchers.IO) {
+        try {
+            sharedTunnel?.let {
+                backend.setState(it, Tunnel.State.DOWN, null)
+                sharedTunnel = null
+                Log.d("WG", "WireGuard tunnel stopped")
+            }
+        } catch (e: Exception) {
+            Log.e("WG", "Failed to stop WireGuard: ${e.readableMessage()}")
         }
     }
 

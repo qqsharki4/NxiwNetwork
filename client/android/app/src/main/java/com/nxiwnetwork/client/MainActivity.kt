@@ -571,7 +571,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startTunnelServiceWithPermission(startIntent: Intent) {
         try {
-            val permissionIntent = VpnService.prepare(this)
+            val permissionIntent = if (DebugFlags.vpnServiceDisabled) null else VpnService.prepare(this)
             if (permissionIntent != null) {
                 pendingVpnStartIntent = startIntent
                 vpnLauncher.launch(permissionIntent)

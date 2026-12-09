@@ -14,6 +14,7 @@ class NxiwApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         NodesManager.init(this)
+        DebugFlags.start(this)
     }
 
     fun getBackend(context: Context): GoBackend {

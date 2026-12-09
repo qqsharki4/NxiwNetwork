@@ -281,7 +281,7 @@ class TunnelService : Service() {
         updateJob = TunnelManager.scope.launch(Dispatchers.Main) {
             delay(1000)
             while (isActive) {
-                if (TunnelManager.running.value && VpnService.prepare(this@TunnelService) != null) {
+                if (TunnelManager.running.value && !DebugFlags.vpnServiceDisabled && VpnService.prepare(this@TunnelService) != null) {
                     Log.w("TunnelService", "VPN ownership lost, stopping Nxiw tunnel")
                     stopTunnel()
                     break

@@ -80,6 +80,7 @@ import com.nxiwnetwork.client.nodeEndpointHost
 import com.nxiwnetwork.client.nodeEndpointPort
 import com.nxiwnetwork.client.normalizeNodeAddressForStorage
 import com.nxiwnetwork.client.normalizeNodeEndpoint
+import com.nxiwnetwork.client.DebugFlags
 import com.nxiwnetwork.client.SettingsStore
 import com.nxiwnetwork.client.TunnelManager
 import com.nxiwnetwork.client.TunnelService
@@ -284,7 +285,7 @@ fun SettingsTab() {
     }
 
     fun startTunnelWithPermission(intent: Intent) {
-        val permissionIntent = VpnService.prepare(context)
+        val permissionIntent = if (DebugFlags.vpnServiceDisabled) null else VpnService.prepare(context)
         if (permissionIntent != null) {
             pendingVpnStartIntent = intent
             vpnPermissionLauncher.launch(permissionIntent)
