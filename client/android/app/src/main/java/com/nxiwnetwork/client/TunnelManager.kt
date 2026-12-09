@@ -84,6 +84,9 @@ object TunnelManager {
     private val vkReplaceMutex = kotlinx.coroutines.sync.Mutex()
     private val startGeneration = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var vkCallJoined = false
+    @Volatile private var obfsWanted = "audio"
+    @Volatile private var obfsActive = ""
+    @Volatile private var obfsUpgradeTried = false
 
     private var process: Process? = null
     private var readerJob: Job? = null
@@ -429,6 +432,7 @@ object TunnelManager {
 
         if (!isSwitching) {
             clearLogs()
+            obfsUpgradeTried = false
             floodCount = 0
             mismatchCount = 0
             refusedCount = 0
@@ -600,14 +604,24 @@ object TunnelManager {
                     cmd.add(params.connectionPassword)
                 }
 
+                obfsWanted = "audio"
+                obfsActive = ""
                 val wrapSupported = supportsWrapTransport(requestedBackend, params.protocol) &&
                     supportsWrapTransport(backendResolution.active, params.protocol)
                 if (params.wrapTransport && wrapSupported) {
                     if (params.connectionPassword.isBlank()) {
                         updateLog("wrap_no_password", "[WRAP] Нужен пароль подключения", 20, true)
                     } else {
+                        obfsWanted = settingsStore.obfsMode.first()
+                        val videoConfirmed = settingsStore.obfsVideoSupport(params.peer) == true
+                        obfsActive = if (obfsWanted == "video" && videoConfirmed) "video" else "audio"
                         cmd.add("-wrap")
+                        cmd.add("-obfs")
+                        cmd.add(obfsActive)
                         updateLog("wrap_transport", "[WRAP] OBFS включен", 20)
+                        if (obfsWanted == "video" && obfsActive == "audio") {
+                            updateLog("wrap_obfs_mode", "[WRAP] Нода ещё не подтвердила видео-маскировку, пока аудио", 20)
+                        }
                     }
                 }
 
@@ -871,6 +885,7 @@ object TunnelManager {
                     if (lineTrim.contains("[PROTO]")) {
                         val msg = lineTrim.substringAfter("[PROTO]").trim()
                         coreProtocolMode.value = formatCoreProtocolMode(msg)
+                        handleNodeCaps(msg)
                         return@forEachLine
                     }
 
@@ -1090,6 +1105,23 @@ object TunnelManager {
 
                 delay(5_000)
             }
+        }
+    }
+
+    private fun handleNodeCaps(message: String) {
+        val caps = Regex("""caps=([^ ]+)""").find(message)?.groupValues?.get(1) ?: return
+        if (caps == "unconfirmed") return
+        val peer = currentParams?.peer ?: return
+        val context = lastContext ?: return
+        val video = caps.split(",").any { it.substringBefore(':') == "obfs_video" }
+        scope.launch { SettingsStore(context).saveObfsVideoSupport(peer, video) }
+        if (video && obfsWanted == "video" && obfsActive == "audio" && !obfsUpgradeTried) {
+            obfsUpgradeTried = true
+            updateLog("wrap_obfs_mode", "[WRAP] Нода поддерживает видео-маскировку, переподключение", 20)
+            restartTransport()
+        } else if (!video && obfsWanted == "video" && obfsActive == "audio" && !obfsUpgradeTried) {
+            obfsUpgradeTried = true
+            updateLog("wrap_obfs_mode", "[WRAP] Нода не поддерживает видео-маскировку, используется аудио", 20, true)
         }
     }
 

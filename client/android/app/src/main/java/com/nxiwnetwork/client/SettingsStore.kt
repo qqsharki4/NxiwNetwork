@@ -47,6 +47,7 @@ class SettingsStore(context: Context) {
         private val AUTO_CONNECT_ON_BOOT = booleanPreferencesKey("auto_connect_boot")
         private val CUSTOM_DNS = stringPreferencesKey("custom_dns")
         private val WRAP_TRANSPORT = booleanPreferencesKey("wrap_transport")
+        private val OBFS_MODE = stringPreferencesKey("obfs_mode")
         private val TRAFFIC_FINGERPRINT = stringPreferencesKey("traffic_fingerprint")
         private val WIFI_HIGH_PERFORMANCE = booleanPreferencesKey("wifi_high_performance")
         private val CLIENT_KEEPALIVE_SECONDS = intPreferencesKey("client_keepalive_seconds")
@@ -301,6 +302,8 @@ class SettingsStore(context: Context) {
     suspend fun saveAutoConnect(enabled: Boolean) { dataStore.edit { prefs -> prefs[AUTO_CONNECT_ON_BOOT] = enabled } }
     suspend fun saveCustomDns(dns: String) { dataStore.edit { prefs -> prefs[CUSTOM_DNS] = dns } }
     suspend fun saveWrapTransport(enabled: Boolean) { dataStore.edit { prefs -> prefs[WRAP_TRANSPORT] = enabled } }
+    val obfsMode: Flow<String> = dataStore.data.map { if (it[OBFS_MODE] == "video") "video" else "audio" }
+    suspend fun saveObfsMode(mode: String) { dataStore.edit { prefs -> prefs[OBFS_MODE] = if (mode == "video") "video" else "audio" } }
     suspend fun saveTrafficFingerprint(fingerprint: String) { dataStore.edit { prefs -> prefs[TRAFFIC_FINGERPRINT] = normalizeTrafficFingerprint(fingerprint) } }
     suspend fun saveWifiHighPerformance(enabled: Boolean) { dataStore.edit { prefs -> prefs[WIFI_HIGH_PERFORMANCE] = enabled } }
     suspend fun saveClientKeepaliveSeconds(seconds: Int) { dataStore.edit { prefs -> prefs[CLIENT_KEEPALIVE_SECONDS] = seconds.coerceIn(5, 60) } }

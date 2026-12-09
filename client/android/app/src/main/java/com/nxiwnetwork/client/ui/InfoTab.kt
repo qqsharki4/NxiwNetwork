@@ -1126,11 +1126,14 @@ fun NetworkSettings(onBack: () -> Unit) {
                     ExitTransition.None
                 }
             ) {
+                var animateWrapReveal by remember { mutableStateOf(false) }
+                var animateObfsSelection by remember { mutableStateOf(false) }
                 Column {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ToggleRow(
                         checked = wrapTransport,
                         onCheckedChange = {
+                            animateWrapReveal = true
                             if (wrapTransport != it && tunnelRunning) showTunnelRestartToast()
                             scope.launch { settingsStore.saveWrapTransport(it) }
                         }
@@ -1138,6 +1141,43 @@ fun NetworkSettings(onBack: () -> Unit) {
                         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                             Text("WRAP/OBFS", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text("RTP-like обфускация поверх DTLS.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = wrapTransport,
+                        enter = if (animateWrapReveal) fadeIn() + expandVertically() else EnterTransition.None,
+                        exit = if (animateWrapReveal) fadeOut() + shrinkVertically() else ExitTransition.None
+                    ) {
+                        val obfsMode by settingsStore.obfsMode.collectAsStateWithLifecycle("audio")
+                        Column {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Маскировка", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Spacer(Modifier.height(12.dp))
+                            SingleChoiceSegmentedButtonRow(
+                                modifier = Modifier.fillMaxWidth().height(SEGMENTED_CONTROL_HEIGHT)
+                            ) {
+                                listOf("audio" to "Аудио", "video" to "Видео").forEachIndexed { i, (v, l) ->
+                                    val selected = obfsMode == v
+                                    SegmentedButton(
+                                        selected = selected,
+                                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 2),
+                                        icon = { SegmentedSelectionIcon(selected, animateObfsSelection) },
+                                        onClick = {
+                                            if (!selected) animateObfsSelection = true
+                                            if (!selected && tunnelRunning) showTunnelRestartToast()
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            scope.launch { settingsStore.saveObfsMode(v) }
+                                        }
+                                    ) { Text(l, fontSize = 14.sp) }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Аудио — как голос (Opus), видео — как видеопоток (H.264). Если нода не поддерживает видео, используется аудио.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
+                            )
                         }
                     }
                 }
