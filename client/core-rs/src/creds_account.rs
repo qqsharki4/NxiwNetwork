@@ -24,13 +24,15 @@ fn turn_creds_channel() -> &'static broadcast::Sender<String> {
     TURN_CREDS.get_or_init(|| broadcast::channel(8).0)
 }
 
-pub fn apply_account_plan(per_hash: usize, hash_count: usize) -> usize {
+pub fn apply_account_plan(per_hash: usize, hash_count: usize, requested: usize) -> usize {
     let per_hash = match per_hash {
         0 => ACCOUNT_DEFAULT_WORKERS_PER_HASH,
         value => value.min(ACCOUNT_MAX_WORKERS_PER_HASH),
     };
     GROUP_WORKER_LIMIT.store(per_hash, Ordering::Relaxed);
-    (per_hash * hash_count).clamp(1, MAX_RUNTIME_WORKERS)
+    let total = per_hash * hash_count;
+    let total = if requested > 0 { total.min(requested) } else { total };
+    total.clamp(1, MAX_RUNTIME_WORKERS)
 }
 
 pub fn group_worker_limit() -> usize {

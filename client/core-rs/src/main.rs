@@ -366,7 +366,7 @@ fn parse_core_args(args: &[String]) -> Result<CoreArgs> {
         use_tcp = true;
     }
     workers = if captcha_mode == "account" {
-        creds_account::apply_account_plan(account_per_hash, hashes.len())
+        creds_account::apply_account_plan(account_per_hash, hashes.len(), workers)
     } else {
         workers.clamp(1, MAX_RUNTIME_WORKERS)
     };

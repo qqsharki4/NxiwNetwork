@@ -193,7 +193,7 @@ func main() {
 
 	// Лимит воркеров
 	if getCaptchaMode() == "account" {
-		*numW = applyAccountPlan(*accountPerHash, len(hashes))
+		*numW = applyAccountPlan(*accountPerHash, len(hashes), *numW)
 	} else if *numW > maxRuntimeWorkers {
 		*numW = maxRuntimeWorkers
 	}

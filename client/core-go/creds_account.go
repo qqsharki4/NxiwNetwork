@@ -23,7 +23,7 @@ var (
 	groupWorkerLimit  = workersPerGroup
 )
 
-func applyAccountPlan(perHash, hashCount int) int {
+func applyAccountPlan(perHash, hashCount, requested int) int {
 	if perHash <= 0 {
 		perHash = accountDefaultWorkersPerHash
 	}
@@ -31,7 +31,11 @@ func applyAccountPlan(perHash, hashCount int) int {
 		perHash = accountMaxWorkersPerHash
 	}
 	groupWorkerLimit = perHash
-	return min(perHash*hashCount, maxRuntimeWorkers)
+	total := perHash * hashCount
+	if requested > 0 && requested < total {
+		total = requested
+	}
+	return min(total, maxRuntimeWorkers)
 }
 
 func drainTurnCredsResult() {
