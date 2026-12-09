@@ -10,9 +10,11 @@ import android.provider.Settings as AndroidSettings
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -64,6 +66,7 @@ import com.nxiwnetwork.client.UpdateAvailableDialog
 import com.nxiwnetwork.client.UpdateCheckCoordinator
 import com.nxiwnetwork.client.UpdateDownloadState
 import com.nxiwnetwork.client.VkAuthWebViewManager
+import com.nxiwnetwork.client.VkTeams
 import com.nxiwnetwork.client.formatUpdatePublishedAgo
 import com.nxiwnetwork.client.normalizeVkHashFieldEdit
 import com.nxiwnetwork.client.normalizeVkHashInput
@@ -1459,6 +1462,25 @@ fun PerformanceSettings(onBack: () -> Unit) {
         lastWorkerCount = workersCount
     }
 
+    val linkCount = remember(currentHashesFromStore) {
+        normalizeVkHashList(currentHashesFromStore).split(",").count { it.isNotEmpty() }.coerceIn(1, 3)
+    }
+    val workersLimit = SettingsStore.workersLimitFor(captchaMethod, linkCount)
+    val workersGlide = remember { Animatable(0f) }
+    var workersGliding by remember { mutableStateOf(false) }
+    var glideFromFrac by remember { mutableFloatStateOf(0f) }
+    var glideToFrac by remember { mutableFloatStateOf(0f) }
+    var glideFromValue by remember { mutableIntStateOf(0) }
+    var glideToValue by remember { mutableIntStateOf(0) }
+    val glideProgress = workersGlide.value
+    val glideValue = (glideFromValue + (glideToValue - glideFromValue) * glideProgress).roundToInt()
+    val glideFrac = glideFromFrac + (glideToFrac - glideFromFrac) * glideProgress
+    val workersFrac = (workerSliderValue - 1).toFloat() / (workersLimit - 1).coerceAtLeast(1)
+
+    LaunchedEffect(workersLimit) {
+        if (workersCount > workersLimit) settingsStore.saveWorkersPerHash(workersLimit)
+    }
+
     fun openOverlayPermissionSettings() {
         overlayPermissionRefresh++
         runCatching {
@@ -1552,9 +1574,9 @@ fun PerformanceSettings(onBack: () -> Unit) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Потоки обработки", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 AnimatedContent(
-                    targetState = workerSliderValue,
+                    targetState = if (workersGliding) glideValue else workerSliderValue,
                     transitionSpec = {
-                        if (animateWorkersCount) {
+                        if (animateWorkersCount && !workersGliding) {
                             fadeIn(tween(120)) togetherWith fadeOut(tween(90))
                         } else {
                             noContentAnimation()
@@ -1564,9 +1586,10 @@ fun PerformanceSettings(onBack: () -> Unit) {
                 ) { wc -> Text("$wc", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
             }
             Slider(
-                value = workerSliderValue.toFloat(),
+                value = (if (workersGliding) glideFrac else workersFrac).coerceIn(0f, 1f),
                 onValueChange = {
-                    val clamped = it.roundToInt().coerceIn(1, 72)
+                    if (workersGliding) return@Slider
+                    val clamped = (1 + it * (workersLimit - 1)).roundToInt().coerceIn(1, workersLimit)
                     if (clamped != lastWorkerCount) { animateWorkersCount = true; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); lastWorkerCount = clamped }
                     workerSliderValue = clamped
                     scope.launch { settingsStore.saveWorkersPerHash(clamped) }
@@ -1574,7 +1597,7 @@ fun PerformanceSettings(onBack: () -> Unit) {
                         TunnelManager.scheduleWorkerCountApply(clamped)
                     }
                 },
-                valueRange = 1f..72f
+                valueRange = 0f..1f
             )
         }
         CategoryCard("Ядро клиента", Icons.Default.DeveloperBoard, animateSize = animateCoreBackendSelection) {
@@ -1659,13 +1682,53 @@ fun PerformanceSettings(onBack: () -> Unit) {
                             if (!selected) animateCaptchaSelection = true
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val mode = captchaModeForMethod(v)
+                            val fromMethod = captchaMethod
                             TunnelManager.setCaptchaMode(mode)
                             scope.launch {
+                                if (!selected) {
+                                    val fromValue = workerSliderValue
+                                    val fromFrac = workersFrac
+                                    val target = settingsStore.switchWorkersMode(fromMethod, v, linkCount)
+                                    val targetLimit = SettingsStore.workersLimitFor(v, linkCount)
+                                    glideFromValue = fromValue
+                                    glideToValue = target
+                                    glideFromFrac = fromFrac
+                                    glideToFrac = (target - 1).toFloat() / (targetLimit - 1).coerceAtLeast(1)
+                                    workersGlide.snapTo(0f)
+                                    workersGliding = true
+                                    launch {
+                                        try {
+                                            workersGlide.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+                                        } finally {
+                                            workerSliderValue = target
+                                            lastWorkerCount = target
+                                            workersGliding = false
+                                        }
+                                    }
+                                }
                                 settingsStore.saveCaptchaMode(mode)
                                 settingsStore.saveCaptchaSolveMethod(v)
                             }
                         }
                     ) { Text(l, fontSize = 14.sp) }
+                }
+            }
+            AnimatedVisibility(visible = captchaMethod == "teams") {
+                Column {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text(
+                        "TURN-данные берутся у гостя VK Teams. Аккаунт VK и ссылки на звонки не нужны.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Потоков от ${VkTeams.MIN_WORKERS} до ${VkTeams.MAX_WORKERS}, берётся из общего ползунка. Потоки делятся поровну между гостями, не больше ${VkTeams.WORKERS_PER_SLOT} на одного.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
                 }
             }
             AnimatedVisibility(visible = captchaMethod == "account") {
@@ -1682,31 +1745,6 @@ fun PerformanceSettings(onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    val accountPerHash by settingsStore.vkAccountWorkersPerHash.collectAsStateWithLifecycle(SettingsStore.DEFAULT_VK_ACCOUNT_WORKERS_PER_HASH)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Потоков на ссылку", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text("$accountPerHash", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    }
-                    Slider(
-                        value = accountPerHash.toFloat(),
-                        onValueChange = { value ->
-                            val next = value.roundToInt()
-                            if (next != accountPerHash) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { settingsStore.saveVkAccountWorkersPerHash(next) }
-                            }
-                        },
-                        valueRange = 1f..SettingsStore.MAX_VK_ACCOUNT_WORKERS_PER_HASH.toFloat(),
-                        steps = SettingsStore.MAX_VK_ACCOUNT_WORKERS_PER_HASH - 2,
-                        enabled = !tunnelRunning
-                    )
-                    Text(
-                        "Всего потоков — это число, умноженное на количество ссылок. Общий ползунок потоков в этом режиме не действует.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
                     )
                     Spacer(Modifier.height(12.dp))
                     Button(

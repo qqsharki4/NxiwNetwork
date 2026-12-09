@@ -35,7 +35,7 @@ class NxiwTileService : TileService() {
                 val peer = store.peer.first()
                 val hashes = store.vkHashes.first()
                 
-                if (peer.isNotBlank() && hashes.isNotBlank()) {
+                if (peer.isNotBlank() && (hashes.isNotBlank() || store.captchaMode.first() == "teams")) {
                     val intent = Intent(applicationContext, TunnelService::class.java).apply {
                         action = "START"
                         putExtra("peer", normalizeNodeEndpoint(peer))

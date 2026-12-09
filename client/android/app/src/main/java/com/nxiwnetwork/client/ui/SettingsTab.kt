@@ -98,13 +98,15 @@ import kotlin.math.roundToInt
 fun captchaModeForMethod(method: String): String = when (method) {
     "call" -> "call"
     "account" -> "account"
+    "teams" -> "teams"
     else -> "wv"
 }
 
 val captchaMethodOptions = listOf(
     "call" to "Звонок",
     "manual" to "WebView",
-    "account" to "Аккаунт"
+    "account" to "Аккаунт",
+    "teams" to "Teams"
 )
 
 enum class WidgetType(val title: String, val icon: ImageVector, val isWide: Boolean = false, val isUserWidget: Boolean = true) {
@@ -340,7 +342,7 @@ fun SettingsTab() {
                 if (tunnelRunning) {
                     context.startService(Intent(context, TunnelService::class.java).apply { action = "STOP" })
                 } else {
-                    if (peer.isBlank() || hashes.isBlank()) {
+                    if (peer.isBlank() || (hashes.isBlank() && captchaMethod != "teams")) {
                         Toast.makeText(context, "Выберите ноду и укажите хеши!", Toast.LENGTH_SHORT).show()
                     } else {
                         val intent = Intent(context, TunnelService::class.java).apply {

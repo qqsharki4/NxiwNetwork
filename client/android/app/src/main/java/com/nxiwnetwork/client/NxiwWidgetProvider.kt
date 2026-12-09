@@ -44,7 +44,7 @@ class NxiwWidgetProvider : AppWidgetProvider() {
                 val store = SettingsStore(context)
                 val peer = store.peer.first()
                 val hashes = store.vkHashes.first()
-                if (peer.isNotBlank() && hashes.isNotBlank()) {
+                if (peer.isNotBlank() && (hashes.isNotBlank() || store.captchaMode.first() == "teams")) {
                     val intent = Intent(context, TunnelService::class.java).apply {
                         action = "START"
                         putExtra("peer", normalizeNodeEndpoint(peer))

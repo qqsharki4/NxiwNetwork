@@ -88,10 +88,20 @@ class SettingsStore(context: Context) {
         const val MAX_ANDROID_PING_BACKGROUND_INTERVAL_MS = 30 * 60 * 1000
         private val SPEED_METRIC_MODES = setOf("total", "up", "down")
         private val TRAFFIC_FINGERPRINTS = setOf("auto", "chrome", "safari", "firefox")
-        private val CAPTCHA_SOLVE_METHODS = setOf("manual", "call", "account")
+        private val CAPTCHA_SOLVE_METHODS = setOf("manual", "call", "account", "teams")
         const val DEFAULT_VK_ACCOUNT_WORKERS_PER_HASH = 8
         const val MAX_VK_ACCOUNT_WORKERS_PER_HASH = 10
         private val VK_ACCOUNT_WORKERS_PER_HASH = intPreferencesKey("vk_account_workers_per_hash")
+        private val WORKERS_BY_MODE = stringPreferencesKey("workers_by_mode")
+        private val OBFS_VIDEO_NODES = stringPreferencesKey("obfs_video_nodes")
+        const val MAX_WORKERS = 72
+        const val DEFAULT_TEAMS_WORKERS = 27
+
+        fun workersLimitFor(method: String, linkCount: Int): Int = when (method) {
+            "teams" -> VkTeams.MAX_WORKERS
+            "account" -> MAX_VK_ACCOUNT_WORKERS_PER_HASH * linkCount.coerceIn(1, 3)
+            else -> MAX_WORKERS
+        }
 	
         // НОВЫЙ КЛЮЧ ДЛЯ MTU
         private val CUSTOM_MTU = intPreferencesKey("custom_mtu")
@@ -214,6 +224,36 @@ class SettingsStore(context: Context) {
     suspend fun saveVkHashes(vkHashes: String) { dataStore.edit { prefs -> prefs[VK_HASHES] = normalizeVkHashList(vkHashes) } }
     val vkAccountWorkersPerHash: Flow<Int> = dataStore.data.map {
         (it[VK_ACCOUNT_WORKERS_PER_HASH] ?: DEFAULT_VK_ACCOUNT_WORKERS_PER_HASH).coerceIn(1, MAX_VK_ACCOUNT_WORKERS_PER_HASH)
+    }
+    suspend fun switchWorkersMode(from: String, to: String, linkCount: Int): Int {
+        var result = 1
+        dataStore.edit { prefs ->
+            val saved = runCatching { JSONObject(prefs[WORKERS_BY_MODE] ?: "{}") }.getOrElse { JSONObject() }
+            val current = prefs[WORKERS_PER_HASH] ?: 12
+            saved.put(from, current)
+            val fallback = when (to) {
+                "teams" -> DEFAULT_TEAMS_WORKERS
+                "account" -> (prefs[VK_ACCOUNT_WORKERS_PER_HASH] ?: DEFAULT_VK_ACCOUNT_WORKERS_PER_HASH) * linkCount.coerceIn(1, 3)
+                else -> current
+            }
+            result = saved.optInt(to, fallback).coerceIn(1, workersLimitFor(to, linkCount))
+            saved.put(to, result)
+            prefs[WORKERS_BY_MODE] = saved.toString()
+            prefs[WORKERS_PER_HASH] = result
+        }
+        return result
+    }
+    suspend fun obfsVideoSupport(peer: String): Boolean? {
+        val map = runCatching { JSONObject(dataStore.data.first()[OBFS_VIDEO_NODES] ?: "{}") }.getOrElse { JSONObject() }
+        return if (map.has(peer)) map.optBoolean(peer) else null
+    }
+    suspend fun saveObfsVideoSupport(peer: String, supported: Boolean) {
+        dataStore.edit { prefs ->
+            val map = runCatching { JSONObject(prefs[OBFS_VIDEO_NODES] ?: "{}") }.getOrElse { JSONObject() }
+            if (map.has(peer) && map.optBoolean(peer) == supported) return@edit
+            map.put(peer, supported)
+            prefs[OBFS_VIDEO_NODES] = map.toString()
+        }
     }
     suspend fun saveVkAccountWorkersPerHash(value: Int) {
         dataStore.edit { prefs -> prefs[VK_ACCOUNT_WORKERS_PER_HASH] = value.coerceIn(1, MAX_VK_ACCOUNT_WORKERS_PER_HASH) }
@@ -339,6 +379,7 @@ class SettingsStore(context: Context) {
             normalized in CAPTCHA_SOLVE_METHODS -> normalized
             mode?.trim()?.lowercase() == "call" -> "call"
             mode?.trim()?.lowercase() == "account" -> "account"
+            mode?.trim()?.lowercase() == "teams" -> "teams"
             else -> DEFAULT_CAPTCHA_SOLVE_METHOD
         }
     }
@@ -348,9 +389,11 @@ class SettingsStore(context: Context) {
             "call" -> "call"
             "wv" -> "wv"
             "account" -> "account"
+            "teams" -> "teams"
             else -> when (normalizeCaptchaSolveMethod(method, mode)) {
                 "call" -> "call"
                 "account" -> "account"
+                "teams" -> "teams"
                 else -> "wv"
             }
         }

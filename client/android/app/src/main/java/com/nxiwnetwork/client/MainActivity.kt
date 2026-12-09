@@ -514,7 +514,7 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope.launch {
                     val peer = settingsStore.peer.first()
                     val hashes = settingsStore.vkHashes.first()
-                    if (peer.isNotBlank() && hashes.isNotBlank()) {
+                    if (peer.isNotBlank() && (hashes.isNotBlank() || settingsStore.captchaMode.first() == "teams")) {
                         val startIntent = Intent(applicationContext, TunnelService::class.java).apply {
                             action = "START"
                             putExtra("peer", normalizeNodeEndpoint(peer))

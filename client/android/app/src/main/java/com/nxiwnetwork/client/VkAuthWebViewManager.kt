@@ -152,6 +152,10 @@ object VkAuthWebViewManager {
                 if (state == VkCallState.ENDED) {
                     return@withLock Result.failure(VkCallNotFoundException())
                 }
+                val api = VkApiJoin.join(appContext, hash)
+                if (api.isSuccess || api.exceptionOrNull() is VkCallNotFoundException) {
+                    return@withLock api
+                }
                 var silent = joinSilently(appContext, hash)
                 if (state == VkCallState.ALIVE && silent.isFailure && silent.exceptionOrNull() !is VkCallNotFoundException) {
                     silent = joinSilently(appContext, hash)

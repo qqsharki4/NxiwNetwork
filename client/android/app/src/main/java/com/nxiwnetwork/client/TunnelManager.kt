@@ -450,10 +450,15 @@ object TunnelManager {
             try {
                 val targetHash = if (activeHashIndex == 0) params.vkHashes else params.secondaryVkHash
                 
-                var hashList = normalizeVkHashList(targetHash)
-                    .split(",")
-                    .filter { it.isNotEmpty() }
-                    .take(3)
+                val teamsMode = params.captchaMode == "teams"
+                var hashList = if (teamsMode) {
+                    VkTeams.slots(params.workersPerHash)
+                } else {
+                    normalizeVkHashList(targetHash)
+                        .split(",")
+                        .filter { it.isNotEmpty() }
+                        .take(3)
+                }
 
                 if (hashList.isEmpty()) {
                     updateLog("hash_error", "Ошибка: Хеш не указан", 99, true)
@@ -463,6 +468,7 @@ object TunnelManager {
                 }
 
                 val accountMode = params.captchaMode == "account"
+                if (teamsMode) VkTeams.newRun()
                 if (accountMode) {
                     running.value = true
                     updateWidgetState()
@@ -482,10 +488,17 @@ object TunnelManager {
                     }
                 }
 
-                val hashCount = hashList.size.coerceIn(1, 3)
-                val accountPerHash = SettingsStore(appContext).vkAccountWorkersPerHash.first()
-                val totalWorkers = if (accountMode) {
-                    accountPerHash * hashCount
+                val hashCount = hashList.size
+                val accountTotal = params.workersPerHash.coerceIn(1, SettingsStore.workersLimitFor("account", hashCount))
+                val accountPerHash = if (teamsMode) {
+                    VkTeams.workersPerSlot(params.workersPerHash)
+                } else {
+                    (accountTotal + hashCount - 1) / hashCount
+                }
+                val totalWorkers = if (teamsMode) {
+                    VkTeams.totalWorkers(params.workersPerHash)
+                } else if (accountMode) {
+                    accountTotal
                 } else {
                     params.workersPerHash.coerceIn(1, 128)
                 }
@@ -600,8 +613,8 @@ object TunnelManager {
 
                 cmd.add(if (params.protocol == "tcp") "-tcp" else "-udp")
                 cmd.add("-captcha-mode")
-                cmd.add(params.captchaMode)
-                if (accountMode) {
+                cmd.add(if (teamsMode) "account" else params.captchaMode)
+                if (accountMode || teamsMode) {
                     cmd.add("-account-per-hash")
                     cmd.add(accountPerHash.toString())
                 }
@@ -829,6 +842,7 @@ object TunnelManager {
                                 }
                             }
                             lineTrim.contains("9000") || lineTrim.contains("Call not found", true) -> {
+                                if (currentParams?.captchaMode == "teams") return@forEachLine
                                 if (currentParams?.captchaMode == "account" && activeWorkers.value > 0) return@forEachLine
                                 currentHashErrorCount++
                                 if (currentHashErrorCount >= 10) {
@@ -1194,6 +1208,7 @@ object TunnelManager {
         return when {
             mode.equals("call", ignoreCase = true) -> "call"
             mode.equals("account", ignoreCase = true) -> "account"
+            mode.equals("teams", ignoreCase = true) -> "teams"
             else -> "wv"
         }
     }
@@ -1214,6 +1229,20 @@ object TunnelManager {
     fun setWorkerCount(workers: Int): Boolean {
         val clamped = workers.coerceIn(1, 72)
         if (running.value && currentParams?.workersPerHash?.coerceIn(1, 72) == clamped) {
+            return true
+        }
+        val params = currentParams
+        val context = lastContext
+        if (running.value && params != null && context != null &&
+            (params.captchaMode == "teams" || params.captchaMode == "account")
+        ) {
+            currentParams = params.copy(workersPerHash = clamped)
+            updateLog("runtime_workers_apply", "[CONTROL] Потоки: $clamped, переподключение", 200, false)
+            scope.launch {
+                killProcess(keepRunning = true)
+                delay(1500)
+                if (running.value) start(context, currentParams ?: params.copy(workersPerHash = clamped), isSwitching = true)
+            }
             return true
         }
         if (writeCoreCommand("SET_WORKERS|$clamped")) {
@@ -1306,6 +1335,20 @@ object TunnelManager {
     private suspend fun handleVkAuthRequired(hash: String) {
         val ctx = lastContext ?: run {
             writeVkAuthResult("error:context is null")
+            return
+        }
+        if (VkTeams.isSlot(hash)) {
+            updateLog("vk_teams_auth", "[Teams] Получение TURN ($hash)...", 5, false)
+            VkTeams.credentials(ctx, hash)
+                .onSuccess { creds ->
+                    updateLog("vk_teams_auth", "[Teams] TURN получены ✓", 5, false)
+                    writeVkAuthResult("$hash|${creds.toCorePayload()}")
+                }
+                .onFailure { error ->
+                    val message = error.message ?: error::class.java.simpleName
+                    updateLog("vk_teams_auth", "[Teams] Ошибка: $message", 5, true)
+                    writeVkAuthResult("error:$message")
+                }
             return
         }
         updateLog("vk_account_auth", "[VK] Получение TURN через аккаунт...", 5, false)

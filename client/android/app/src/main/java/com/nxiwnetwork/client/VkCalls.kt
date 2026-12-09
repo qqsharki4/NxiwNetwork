@@ -137,7 +137,7 @@ object VkCalls {
     }
 
     @Synchronized
-    private fun token(context: Context): String? {
+    fun token(context: Context): String? {
         val now = System.currentTimeMillis()
         cachedToken?.let { if (now - cachedTokenAt < TOKEN_TTL_MS) return it }
         if (now - tokenFailedAt < TOKEN_RETRY_MS) return null
