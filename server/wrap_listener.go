@@ -110,7 +110,7 @@ func (c *wrapPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 			return 0, addr, err
 		}
 		c.obfsAEAD = aead
-		c.obfsCfg = NewObfsConfig()
+		c.obfsCfg = NewObfsConfigFor(obfsModeForPayloadType(raw[1] & 0x7F))
 		c.obfsWrite = NewObfsState()
 		atomic.StoreInt32(&c.mode, wrapModeObfs)
 		if atomic.CompareAndSwapInt32(&c.authLog, 0, 1) {

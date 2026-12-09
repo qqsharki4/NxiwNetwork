@@ -15,6 +15,29 @@ type ObfsConfig struct {
 	SSRC        uint32
 	PayloadType uint8
 	PaddingMax  int
+	TsStep      uint32
+}
+
+const (
+	obfsAudioPT = 111
+	obfsVideoPT = 96
+)
+
+func NewObfsConfigFor(mode string) *ObfsConfig {
+	cfg := NewObfsConfig()
+	if mode == "video" {
+		cfg.PayloadType = obfsVideoPT
+		cfg.PaddingMax = 60
+		cfg.TsStep = 3000
+	}
+	return cfg
+}
+
+func obfsModeForPayloadType(pt uint8) string {
+	if pt == obfsVideoPT {
+		return "video"
+	}
+	return "audio"
 }
 
 func NewObfsConfig() *ObfsConfig {
@@ -22,8 +45,9 @@ func NewObfsConfig() *ObfsConfig {
 	_, _ = rand.Read(buf[:])
 	return &ObfsConfig{
 		SSRC:        binary.BigEndian.Uint32(buf[:]),
-		PayloadType: 111,
+		PayloadType: obfsAudioPT,
 		PaddingMax:  24,
+		TsStep:      960,
 	}
 }
 
@@ -107,7 +131,11 @@ func obfsWrapPacketTo(aead cipher.AEAD, payload []byte, cfg *ObfsConfig, state *
 	seq := state.seq
 	ts := state.ts
 	state.seq++
-	state.ts += 960
+	if cfg.TsStep > 0 {
+		state.ts += cfg.TsStep
+	} else {
+		state.ts += 960
+	}
 	padRand := 0
 	padSeed := state.rng
 	if cfg.PaddingMax > 0 {
@@ -189,5 +217,6 @@ func obfsIsRTPPacket(wire []byte) bool {
 	if (wire[0] >> 6) != 2 {
 		return false
 	}
-	return wire[1]&0x7F == 111
+	pt := wire[1] & 0x7F
+	return pt == obfsAudioPT || pt == obfsVideoPT
 }
