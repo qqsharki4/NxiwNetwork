@@ -15,6 +15,7 @@ const (
 	protocolFeatureNodePolicy      = "node_policy"
 	protocolFeatureWrapTransport   = "wrap_transport"
 	protocolFeatureWireGuardConfig = "wireguard_config"
+	protocolFeatureObfsVideo       = "obfs_video"
 	defaultPolicyDNS               = dns
 	defaultPolicyMTU               = wgMTU
 	defaultProtocolMaxWorkers      = 72
@@ -358,6 +359,7 @@ func buildProtocolFeatures() protocolFeatures {
 	}
 	if nodePolicy.AllowWrap {
 		features[protocolFeatureWrapTransport] = 1
+		features[protocolFeatureObfsVideo] = 1
 	}
 	return features
 }
